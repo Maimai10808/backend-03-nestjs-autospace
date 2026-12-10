@@ -1,0 +1,94 @@
+.stack {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.sectionHeading,
+.garageHeading,
+.address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sectionHeading {
+  justify-content: space-between;
+}
+
+.sectionHeading h2,
+.garage h3,
+.garage p {
+  margin: 0;
+}
+
+.reviewList {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.garage {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) max-content;
+  align-items: start;
+  gap: 0.85rem;
+  padding: 1.15rem;
+}
+
+.mark {
+  width: 2.65rem;
+  height: 2.65rem;
+  display: grid;
+  place-items: center;
+  color: #153f32;
+  background: #eef4dd;
+  border-radius: 0.75rem;
+}
+
+.garageDetails,
+.verifyForm {
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+}
+
+.garageDetails > p {
+  font-size: 0.88rem;
+}
+
+.address {
+  color: #35584b;
+}
+
+.empty {
+  margin: 0;
+  padding: 1.15rem;
+  color: #496055;
+}
+
+.error,
+.success {
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.65rem;
+  font-size: 0.875rem;
+}
+
+.error {
+  color: #851e22;
+  background: #fdf0ef;
+}
+
+.success {
+  color: #153f32;
+  background: #eef4dd;
+}
+
+@media (max-width: 38rem) {
+  .garage {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .verifyForm {
+    grid-column: 2;
+  }
+}

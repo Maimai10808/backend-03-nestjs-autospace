@@ -1,0 +1,92 @@
+.map {
+  isolation: isolate;
+  overflow: hidden;
+  background: #e4ede5;
+  min-height: 26rem;
+  position: relative;
+}
+
+.ground {
+  background: #edf0db;
+  clip-path: polygon(
+    0 0,
+    83% 0,
+    76% 13%,
+    90% 24%,
+    86% 36%,
+    98% 44%,
+    90% 65%,
+    100% 77%,
+    79% 100%,
+    0 100%
+  );
+  inset: 0;
+  overflow: hidden;
+  position: absolute;
+}
+
+.streets {
+  background-image:
+    repeating-linear-gradient(0deg, #f9f8ee 0 5px, transparent 5px 24px),
+    repeating-linear-gradient(90deg, #f9f8ee 0 5px, transparent 5px 36px);
+  inset: -35%;
+  opacity: 0.96;
+  position: absolute;
+  transform: rotate(-22deg);
+}
+
+.mainRoads {
+  background-image:
+    repeating-linear-gradient(
+      4deg,
+      transparent 0 88px,
+      #fbf3d6 88px 94px,
+      #e6dac3 94px 95px,
+      transparent 95px 140px
+    ),
+    repeating-linear-gradient(
+      104deg,
+      transparent 0 140px,
+      #ffffffa6 140px 149px,
+      transparent 149px 220px
+    );
+  inset: -22%;
+  position: absolute;
+  transform: rotate(-18deg);
+}
+
+.water {
+  background: #c8dbd3;
+  clip-path: polygon(
+    83% 0,
+    100% 0,
+    100% 100%,
+    79% 100%,
+    100% 77%,
+    90% 65%,
+    98% 44%,
+    86% 36%,
+    90% 24%,
+    76% 13%
+  );
+  inset: 0;
+  position: absolute;
+}
+
+.park {
+  background: #b5cfaa;
+  border: 2px solid #f5f7e8;
+  border-radius: 10px 4px 12px 5px;
+  height: 13%;
+  left: 9%;
+  position: absolute;
+  top: 58%;
+  transform: rotate(-17deg);
+  width: 20%;
+}
+
+.pin {
+  display: grid;
+  position: absolute;
+  transform: translate(-50%, -50%);
+}

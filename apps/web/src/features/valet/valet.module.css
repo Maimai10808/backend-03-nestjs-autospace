@@ -1,0 +1,120 @@
+.section,
+.stack {
+  display: grid;
+  gap: 0.95rem;
+}
+
+.stack {
+  gap: 1.4rem;
+}
+
+.sectionHeading,
+.taskHeading,
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.sectionHeading,
+.taskHeading {
+  justify-content: space-between;
+}
+
+.sectionHeading h2,
+.task h3 {
+  margin: 0;
+}
+
+.tabs {
+  gap: 0.3rem;
+  width: fit-content;
+  border: 1px solid #dde3d2;
+  border-radius: 0.8rem;
+  background: #fff;
+  padding: 0.28rem;
+}
+
+.tabs a {
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.58rem;
+  font-weight: 650;
+  color: #315446;
+  text-decoration: none;
+}
+
+.tabs a[aria-current="page"] {
+  background: #153f32;
+  color: #fff;
+}
+
+.taskGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0.9rem;
+}
+
+.task {
+  display: grid;
+  align-content: start;
+  gap: 0.85rem;
+  padding: 1.15rem;
+}
+
+.leg {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 650;
+  color: #153f32;
+}
+
+.location {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  padding: 0.7rem;
+  border-radius: 0.7rem;
+  background: #f2f5e9;
+  font-size: 0.875rem;
+}
+
+.location p,
+.error,
+.waiting,
+.empty {
+  margin: 0;
+}
+
+.location svg {
+  flex: none;
+}
+
+.error {
+  color: #851e22;
+  background: #fdf0ef;
+}
+
+.waiting,
+.error {
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.65rem;
+  font-size: 0.875rem;
+}
+
+.waiting {
+  color: #654513;
+  background: #fff6dc;
+}
+
+.taskForm {
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+}
+
+.empty {
+  padding: 1.2rem;
+  color: #496055;
+}

@@ -1,0 +1,15 @@
+{
+  "name": "autospace-lab",
+  "private": true,
+  "packageManager": "pnpm@12.3.4",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @autospace/web dev",
+    "lint": "pnpm --filter @autospace/web lint",
+    "typecheck": "pnpm --filter @autospace/web typecheck",
+    "build": "pnpm --filter @autospace/web build",
+    "start": "pnpm --filter @autospace/web start"
+  }
+}

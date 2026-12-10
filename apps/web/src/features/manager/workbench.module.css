@@ -1,0 +1,221 @@
+.stack {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+}
+
+.heading > div > :last-child {
+  margin-top: 0.5rem;
+}
+
+.sectionHeading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.sectionHeading h2,
+.formCard h2,
+.garageTile h3 {
+  margin: 0;
+}
+
+.sectionHeading p,
+.garageTile p {
+  margin: 0.3rem 0 0;
+}
+
+.formCard {
+  display: grid;
+  padding: clamp(1rem, 3vw, 1.6rem);
+  gap: 1rem;
+}
+
+.fields,
+.garageGrid,
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.85rem;
+}
+
+.garageGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+
+.garageTile,
+.stat {
+  display: grid;
+  align-content: start;
+  gap: 0.7rem;
+  padding: 1.1rem;
+}
+
+.stat span {
+  font-size: 0.875rem;
+}
+
+.stat strong {
+  font-size: 2rem;
+  color: #153f32;
+  font-variant-numeric: tabular-nums;
+}
+
+.garagePrimary,
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.garagePrimary {
+  justify-content: space-between;
+}
+
+.batch {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #dce1d2;
+  border-radius: 0.85rem;
+  padding: 0.9rem;
+}
+
+.batch legend {
+  padding: 0 0.35rem;
+  font-weight: 650;
+  color: #153f32;
+}
+
+.batch button {
+  justify-self: start;
+}
+
+.dimensions summary,
+.timeline summary {
+  cursor: pointer;
+  color: #284d3f;
+  font-weight: 600;
+}
+
+.dimensions > div {
+  margin-top: 0.65rem;
+}
+
+.inlineForm {
+  display: grid;
+  grid-template-columns: minmax(0, 24rem) auto;
+  align-items: end;
+  justify-content: start;
+  gap: 0.8rem;
+}
+
+.inlineForm > p {
+  grid-column: 1 / -1;
+}
+
+.error,
+.success {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.6rem;
+  font-size: 0.875rem;
+}
+
+.error {
+  color: #851e22;
+  background: #fdf0ef;
+}
+
+.success {
+  color: #153f32;
+  background: #edf4dc;
+}
+
+.empty {
+  padding: 1.4rem;
+  color: #496055;
+}
+
+.empty p {
+  margin: 0.35rem 0 0;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: 40rem;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.table :is(th, td) {
+  padding: 0.8rem 1rem;
+  vertical-align: top;
+}
+
+.table th {
+  color: #475f54;
+  background: #f3f5eb;
+  font-size: 0.78rem;
+}
+
+.table tbody tr + tr td {
+  border-top: 1px solid #e7e9df;
+}
+
+.table td {
+  font-size: 0.9rem;
+}
+
+.table td small {
+  display: block;
+  margin-top: 0.15rem;
+}
+
+.timeline {
+  margin-top: 0.45rem;
+  font-size: 0.8rem;
+}
+
+.timeline ol {
+  margin: 0.5rem 0 0;
+  padding-inline-start: 1.15rem;
+}
+
+.timeline li + li {
+  margin-top: 0.3rem;
+}
+
+.visitForm {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.back {
+  color: #2b5545;
+  display: inline-flex;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  width: max-content;
+}
+
+@media (max-width: 35rem) {
+  .inlineForm {
+    grid-template-columns: 1fr;
+  }
+}

@@ -2,6 +2,7 @@ import { ApolloDriver, type ApolloDriverConfig } from "@nestjs/apollo";
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { GraphQLModule } from "@nestjs/graphql";
+import { AuthModule } from "./auth/auth.module";
 import { ApiInfoResolver } from "./api-info.resolver";
 import { HealthController } from "./health.controller";
 import { PrismaModule } from "./prisma/prisma.module";
@@ -26,18 +27,33 @@ function validateEnv(env: Record<string, unknown>) {
     );
   }
 
-  return { ...env, PORT: port, DATABASE_URL: databaseUrl };
+  const jwtSecret = env.AUTH_JWT_SECRET;
+  if (
+    typeof jwtSecret !== "string" ||
+    Buffer.byteLength(jwtSecret.trim()) < 32
+  ) {
+    throw new Error("AUTH_JWT_SECRET must contain at least 32 bytes.");
+  }
+
+  return {
+    ...env,
+    PORT: port,
+    DATABASE_URL: databaseUrl,
+    AUTH_JWT_SECRET: jwtSecret,
+  };
 }
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     PrismaModule,
+    AuthModule,
     GraphQLModule.forRoot<ApolloDriverConfig>({
       driver: ApolloDriver,
       path: "/graphql",
       autoSchemaFile: true,
       playground: false,
+      context: ({ req }: { req: unknown }) => ({ req }),
     }),
   ],
   controllers: [HealthController],

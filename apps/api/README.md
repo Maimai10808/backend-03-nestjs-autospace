@@ -2,17 +2,27 @@
 
 第一课涵盖 NestJS 启动、Prisma 与 PostgreSQL 连接、GraphQL code-first 查询。REST 健康检查和 GraphQL Resolver 共用一个 `PrismaService`。初始迁移建好 `lab_info` 表并写入一条演示记录，`apiInfo` 会从数据库读取这条记录。
 
+第二课增加注册、登录和角色授权。REST 与 GraphQL 共用一个 `AuthGuard`，每次验证 Bearer JWT 后从数据库读取账号当前角色。
+
 ## 本地启动
 
-需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。首次运行时，在 monorepo 根目录执行以下命令。API 依赖通过根目录的 `pnpm-lock.yaml` 安装。
+需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。以下命令均在 monorepo 根目录执行。首次创建本地环境文件时使用模板，已有文件则直接补齐第二课配置。
+
+```sh
+test -e apps/api/.env || cp apps/api/.env.example apps/api/.env
+```
+
+在 `apps/api/.env` 设置 `AUTH_JWT_SECRET` 和 `AUTH_SEED_PASSWORD`。JWT 签名密钥至少 32 字节，可用 `openssl rand -hex 32` 生成。种子账号共用本地演示密码，密码至少 12 个字符，最多 72 个 UTF-8 字节。
+
+API 依赖通过根目录的 `pnpm-lock.yaml` 安装。先生成 Prisma Client、应用迁移和构建 API，再运行种子脚本与启动命令。
 
 ```sh
 pnpm install --frozen-lockfile
-cp apps/api/.env.example apps/api/.env
 docker compose -f apps/api/compose.yml up -d --wait
 pnpm --filter @autospace/api db:generate
 pnpm --filter @autospace/api db:migrate
 pnpm --filter @autospace/api build
+pnpm --filter @autospace/api db:seed
 pnpm --filter @autospace/api start
 ```
 
@@ -42,6 +52,60 @@ curl -si http://127.0.0.1:3118/health/ready
 docker compose -f apps/api/compose.yml up -d --wait
 curl -si http://127.0.0.1:3118/health/ready
 ```
+
+## 第二课验收
+
+公开注册创建 `customer`。种子脚本从 `AUTH_SEED_PASSWORD` 为三个本地演示账号设置初始密码，分别计算密码哈希。重复执行会保留现有账号和密码。如果种子邮箱已存在且角色不符，整次种子事务回滚。
+
+| 演示账号 | 邮箱 | 角色 |
+| --- | --- | --- |
+| Aria Patel | `aria@autospace.test` | `manager` |
+| Jules Rivera | `jules@autospace.test` | `valet` |
+| Mina Ito | `mina@autospace.test` | `admin` |
+
+保留 API 进程，另开终端执行。顾客注册用单独的本地演示密码。以下命令将登录令牌保存在当前终端的变量里。
+
+```sh
+api=http://127.0.0.1:3118
+
+curl -si "$api/auth/register" -H 'Content-Type: application/json' \
+  --data '{"name":"Maya","email":"maya@autospace.test","password":"AutospaceCustomerDemo!"}'
+
+login() {
+  LESSON_EMAIL="$1" LESSON_PASSWORD="$2" node -p \
+    'JSON.stringify({email: process.env.LESSON_EMAIL, password: process.env.LESSON_PASSWORD})' |
+    curl -fsS "$api/auth/login" -H 'Content-Type: application/json' --data-binary @- |
+    node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).accessToken'
+}
+
+customer_token=$(login maya@autospace.test 'AutospaceCustomerDemo!')
+seed_password=$(node --env-file=apps/api/.env -p 'process.env.AUTH_SEED_PASSWORD')
+admin_token=$(login mina@autospace.test "$seed_password")
+
+curl -si "$api/auth/me" -H "Authorization: Bearer $customer_token"
+curl -si "$api/graphql" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $customer_token" \
+  --data '{"query":"{ me { id name email role } }"}'
+
+curl -si "$api/graphql" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $customer_token" --data '{"query":"{ adminMe { role } }"}'
+curl -si "$api/graphql" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $admin_token" --data '{"query":"{ adminMe { role } }"}'
+```
+
+顾客注册返回 `201`，登录返回 `200`。REST 和 GraphQL 的 `me` 返回同一用户的 `id`、`name`、`email` 和 `role`。顾客查询 `adminMe` 得到 `FORBIDDEN`，管理员得到 `{"data":{"adminMe":{"role":"admin"}}}`。
+
+用以下请求验证公开注册的角色限制与错误密码。令牌有效期为 15 分钟，过期后使用同一个 `customer_token` 复测两个 `me` 入口。
+
+```sh
+curl -si "$api/auth/register" -H 'Content-Type: application/json' \
+  --data '{"name":"Role Test","email":"role-test@autospace.test","password":"AutospaceCustomerDemo!","role":"admin"}'
+curl -si "$api/auth/login" -H 'Content-Type: application/json' \
+  --data '{"email":"maya@autospace.test","password":"IncorrectDemoPassword!"}'
+curl -si "$api/auth/me"
+```
+
+公开注册携带 `role` 返回 `400`，重复注册同一邮箱返回 `409`，错误密码及缺失、无效或过期令牌返回 REST `401`。GraphQL 响应中的身份错误和权限错误分别为 `errors[].extensions.code` 的 `UNAUTHENTICATED` 和 `FORBIDDEN`，此时 HTTP 状态仍可为 `200`。
 
 ## Next.js 接入顺序
 

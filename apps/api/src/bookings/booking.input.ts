@@ -9,7 +9,7 @@ const location = z
   .nullish()
   .transform((value) => value || undefined);
 
-const bookingFields = {
+const quoteFields = {
   pickupLocation: location,
   dropoffLocation: location,
   garageId: z.uuid(),
@@ -20,6 +20,10 @@ const bookingFields = {
     }),
   ),
   endsAt: parkingTimestamp,
+};
+
+const bookingFields = {
+  ...quoteFields,
   vehiclePlate: z.string().trim().min(1).max(16),
   phone: z
     .string()
@@ -33,6 +37,11 @@ const parkingWindowError = {
   path: ["endsAt"],
   message: "Choose an end time after the start time.",
 };
+
+export const quoteSchema = z
+  .strictObject(quoteFields)
+  .refine(validParkingWindow, parkingWindowError);
+export type QuoteDraft = z.infer<typeof quoteSchema>;
 
 export const createBookingSchema = z
   .strictObject(bookingFields)

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   InternalServerErrorException,
@@ -10,6 +9,10 @@ import {
 } from "@nestjs/common";
 import type Stripe from "stripe";
 import { z } from "zod";
+import {
+  checkoutDeadline,
+  checkCheckoutAmount,
+} from "../bookings/booking-pricing";
 import type { BookingDraft } from "../bookings/booking.input";
 import { BookingsService } from "../bookings/bookings.service";
 import { BookingStatus, Prisma } from "../generated/prisma/client";
@@ -42,10 +45,7 @@ const checkoutSessionSchema = z.object({
   metadata: z.object({ checkoutId: z.uuid() }),
 });
 
-const checkoutTtlMs = 45 * 60_000;
 const minimumStripeExpiryMs = 31 * 60_000;
-const minimumUsdCents = 50;
-const maximumUsdCents = 99_999_999;
 
 function quotedTotal(row: CheckoutRow) {
   if (row.booking.totalCents == null) {
@@ -106,28 +106,14 @@ export class StripeService {
       select: checkoutSelect,
     });
     if (!checkout) {
-      const expiresAt = new Date(
-        Math.floor((Date.now() + checkoutTtlMs) / 1_000) * 1_000,
-      );
-      if (draft.startsAt <= expiresAt) {
-        throw new BadRequestException(
-          "Choose a start time after the 45-minute checkout window.",
-        );
-      }
+      const expiresAt = checkoutDeadline(draft.startsAt);
       try {
         checkout = await this.bookings.allocate(
           customerId,
           draft,
           BookingStatus.PENDING_PAYMENT,
           (tx, booking) => {
-            if (
-              booking.totalCents < minimumUsdCents ||
-              booking.totalCents > maximumUsdCents
-            ) {
-              throw new BadRequestException(
-                "Checkout requires between 50 and 99,999,999 USD cents.",
-              );
-            }
+            checkCheckoutAmount(booking.totalCents);
             return tx.paymentCheckout.create({
               data: {
                 customerId,

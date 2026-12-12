@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -8,31 +7,41 @@ import {
 import { BookingStatus, Prisma } from "../generated/prisma/client";
 import { withoutOverlappingBookings } from "../parking/availability";
 import { PrismaService } from "../prisma/prisma.service";
-import type { BookingDraft } from "./booking.input";
+import {
+  priceFor,
+  checkoutDeadline,
+  checkCheckoutAmount,
+} from "./booking-pricing";
+import type { BookingDraft, QuoteDraft } from "./booking.input";
 import type { BookingView } from "./booking.model";
 
 const allocationAttempts = 3;
-const millisecondsPerHour = 3_600_000n;
-const maxTotalCents = 2_147_483_647n;
-const valetFeePerLegCents = 700n;
-
-function priceInCents(
-  hourlyRateCents: number,
-  durationMs: number,
-  legs: number,
-): number {
-  const numerator = BigInt(hourlyRateCents) * BigInt(durationMs);
-  const parking = (numerator + millisecondsPerHour - 1n) / millisecondsPerHour;
-  const total = parking + valetFeePerLegCents * BigInt(legs);
-  if (total > maxTotalCents) {
-    throw new BadRequestException("Choose a shorter parking time.");
-  }
-  return Number(total);
-}
 
 @Injectable()
 export class BookingsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  quote(input: QuoteDraft, checkout: boolean) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const garage = await tx.garage.findFirst({
+          where: { id: input.garageId, verified: true },
+          select: { id: true },
+        });
+        if (!garage) throw new NotFoundException("Garage not found.");
+        if (checkout) checkoutDeadline(input.startsAt);
+        const slot = await this.getFreeSlot(tx, input);
+        if (!slot)
+          throw new ConflictException(
+            "No matching parking spaces remain for this time.",
+          );
+        const result = priceFor(slot.hourlyRateCents, input);
+        if (checkout) checkCheckoutAmount(result.totalCents);
+        return result;
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
 
   async createForCustomer(
     customerId: string,
@@ -87,11 +96,7 @@ export class BookingsService {
             );
 
           const { id: slotId, hourlyRateCents } = slot;
-          const totalCents = priceInCents(
-            hourlyRateCents,
-            endsAt.getTime() - startsAt.getTime(),
-            tasks.length,
-          );
+          const { totalCents } = priceFor(hourlyRateCents, input);
           const [created] = await tx.$queryRaw<{ id: string }[]>`
             INSERT INTO "bookings" (
               "id", "slot_id", "customer_id", "starts_at", "ends_at",
@@ -138,7 +143,7 @@ export class BookingsService {
 
   private getFreeSlot(
     tx: Prisma.TransactionClient,
-    { garageId, type, startsAt, endsAt }: BookingDraft,
+    { garageId, type, startsAt, endsAt }: QuoteDraft,
   ) {
     return tx.slot.findFirst({
       where: {

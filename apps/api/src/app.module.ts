@@ -3,6 +3,7 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { GraphQLModule } from "@nestjs/graphql";
 import { AuthModule } from "./auth/auth.module";
+import { CompaniesModule } from "./companies/companies.module";
 import { ApiInfoResolver } from "./api-info.resolver";
 import { HealthController } from "./health.controller";
 import { PrismaModule } from "./prisma/prisma.module";
@@ -48,12 +49,18 @@ function validateEnv(env: Record<string, unknown>) {
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     PrismaModule,
     AuthModule,
+    CompaniesModule,
     GraphQLModule.forRoot<ApolloDriverConfig>({
       driver: ApolloDriver,
       path: "/graphql",
       autoSchemaFile: true,
       playground: false,
+      includeStacktraceInErrorResponses: false,
       context: ({ req }: { req: unknown }) => ({ req }),
+      formatError: (error) =>
+        error.extensions?.status === 409
+          ? { ...error, extensions: { ...error.extensions, code: "CONFLICT" } }
+          : error,
     }),
   ],
   controllers: [HealthController],

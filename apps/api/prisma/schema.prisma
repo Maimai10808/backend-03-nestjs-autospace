@@ -31,5 +31,26 @@ model User {
   role         UserRole @default(customer)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  membership CompanyMembership?
+
   @@map("users")
+}
+
+model Company {
+  id          String              @id @default(uuid()) @db.Uuid
+  name        String              @db.VarChar(75)
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  memberships CompanyMembership[]
+
+  @@map("companies")
+}
+
+model CompanyMembership {
+  userId    String  @id @map("user_id") @db.Uuid
+  companyId String  @map("company_id") @db.Uuid
+  user      User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@map("company_memberships")
 }

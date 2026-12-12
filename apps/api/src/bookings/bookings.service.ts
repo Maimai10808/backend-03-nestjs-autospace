@@ -97,6 +97,15 @@ export class BookingsService {
 
           const { id: slotId, hourlyRateCents } = slot;
           const { totalCents } = priceFor(hourlyRateCents, input);
+          // 客户端只能拒绝变价，成交额始终由当前车位和服务端计价规则决定。
+          if (
+            input.expectedTotalCents != null &&
+            totalCents !== input.expectedTotalCents
+          ) {
+            throw new ConflictException(
+              "The rate changed. Review the new quote before booking.",
+            );
+          }
           const [created] = await tx.$queryRaw<{ id: string }[]>`
             INSERT INTO "bookings" (
               "id", "slot_id", "customer_id", "starts_at", "ends_at",

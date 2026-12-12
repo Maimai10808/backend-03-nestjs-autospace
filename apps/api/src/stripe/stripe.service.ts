@@ -93,6 +93,9 @@ export class StripeService {
           draft.endsAt,
           draft.vehiclePlate,
           draft.phone,
+          ...(draft.expectedTotalCents == null
+            ? []
+            : [draft.expectedTotalCents]),
           // 没有代泊时保留第七课的指纹，避免旧订单重试时误报冲突。
           ...(draft.pickupLocation || draft.dropoffLocation
             ? [draft.pickupLocation ?? null, draft.dropoffLocation ?? null]

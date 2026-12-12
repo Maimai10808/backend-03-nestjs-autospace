@@ -3,10 +3,42 @@ import type { QuoteDraft } from "./booking.input";
 
 const valetFeePerLegCents = 700;
 
-export function priceFor(rate: number, input: QuoteDraft) {
+function parkingCost(
+  rate: number,
+  input: Pick<QuoteDraft, "startsAt" | "endsAt">,
+) {
   const ms = BigInt(input.endsAt.getTime() - input.startsAt.getTime());
   const hour = 3_600_000n;
-  const parking = (BigInt(rate) * ms + hour - 1n) / hour;
+  return (BigInt(rate) * ms + hour - 1n) / hour;
+}
+
+// 旧订单只存成交时价和总价。按原有固定每程等价规则分摊已收取的代泊费。
+export function receiptPrice(
+  rate: number,
+  totalCents: number,
+  window: Pick<QuoteDraft, "startsAt" | "endsAt">,
+  pickup: boolean,
+  dropoff: boolean,
+) {
+  const parkingCents = Number(parkingCost(rate, window));
+  const service = totalCents - parkingCents;
+  const pickupCents = pickup
+    ? dropoff
+      ? Math.floor(service / 2)
+      : service
+    : 0;
+  return {
+    hourlyRateCents: rate,
+    parkingCents,
+    pickupCents,
+    dropoffCents: service - pickupCents,
+    totalCents,
+    currency: "USD" as const,
+  };
+}
+
+export function priceFor(rate: number, input: QuoteDraft) {
+  const parking = parkingCost(rate, input);
   const pickupCents = input.pickupLocation ? valetFeePerLegCents : 0;
   const dropoffCents = input.dropoffLocation ? valetFeePerLegCents : 0;
   const total = parking + BigInt(pickupCents + dropoffCents);

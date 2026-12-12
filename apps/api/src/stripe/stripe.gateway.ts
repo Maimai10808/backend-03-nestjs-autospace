@@ -39,7 +39,9 @@ export class StripeGateway {
 
   async createSession(checkoutId: string, totalCents: number, expiresAt: Date) {
     this.requireEnabled();
-    const successUrl = this.config.getOrThrow<string>("STRIPE_SUCCESS_URL");
+    const successUrl = this.config
+      .getOrThrow<string>("STRIPE_SUCCESS_URL")
+      .replace("{CHECKOUT_ID}", checkoutId);
     if (this.mode === "mock") {
       const id = mockSessionId(checkoutId);
       return { id, url: successUrl.replace("{CHECKOUT_SESSION_ID}", id) };
@@ -65,7 +67,9 @@ export class StripeGateway {
           metadata: { checkoutId },
           expires_at: Math.floor(expiresAt.getTime() / 1000),
           success_url: successUrl,
-          cancel_url: this.config.getOrThrow<string>("STRIPE_CANCEL_URL"),
+          cancel_url: this.config
+            .getOrThrow<string>("STRIPE_CANCEL_URL")
+            .replace("{CHECKOUT_ID}", checkoutId),
         },
         { idempotencyKey: "autospace-checkout-" + checkoutId },
       );

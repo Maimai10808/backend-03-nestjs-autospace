@@ -1,4 +1,4 @@
-import { BadRequestException, UseGuards } from "@nestjs/common";
+import { BadRequestException, ParseUUIDPipe, UseGuards } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   Args,
@@ -18,6 +18,7 @@ import {
   BookingCard,
   BookingPage,
   BookingQuote,
+  BookingReceipt,
   QuoteInput,
 } from "./booking-queries.model";
 import { BookingQueriesService } from "./booking-queries.service";
@@ -55,6 +56,15 @@ export class BookingQueriesResolver {
     if (garageId != null && !garageIdSchema.safeParse(garageId).success)
       throw new BadRequestException("Invalid garage ID.");
     return this.queries.company(user.id, skip, take, garageId);
+  }
+
+  @Query(() => BookingReceipt)
+  @Roles(["customer"])
+  myBooking(
+    @GetUser() user: CurrentUser,
+    @Args("id", { type: () => ID }, ParseUUIDPipe) id: string,
+  ) {
+    return this.queries.receipt(user.id, id);
   }
 
   @Query(() => BookingQuote)

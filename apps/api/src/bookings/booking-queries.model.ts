@@ -9,10 +9,11 @@ import {
 } from "@nestjs/graphql";
 import { BookingStatus, VehicleType } from "../generated/prisma/client";
 import { CreateBookingInput } from "./booking.model";
-import type { VisitEvent } from "./visit.model";
+import { BookingProgress, type VisitEvent } from "./visit.model";
 
 @InputType()
 export class QuoteInput extends OmitType(CreateBookingInput, [
+  "expectedTotalCents",
   "phone",
   "vehiclePlate",
 ] as const) {}
@@ -25,6 +26,20 @@ export class BookingQuote {
   @Field(() => Int) dropoffCents!: number;
   @Field(() => Int) totalCents!: number;
   @Field(() => String) currency!: "USD";
+}
+
+// 只供顾客本人查看。保留付款中的状态，列表不会返回这些地址。
+@ObjectType()
+export class BookingReceipt extends BookingProgress {
+  @Field(() => ID) garageId!: string;
+  @Field(() => String) garageName!: string;
+  @Field(() => VehicleType) type!: VehicleType;
+  @Field(() => String) vehiclePlate!: string;
+  @Field(() => GraphQLISODateTime) startsAt!: Date;
+  @Field(() => GraphQLISODateTime) endsAt!: Date;
+  @Field(() => BookingQuote) quote!: BookingQuote;
+  @Field(() => String, { nullable: true }) pickupLocation!: string | null;
+  @Field(() => String, { nullable: true }) dropoffLocation!: string | null;
 }
 
 @ObjectType()

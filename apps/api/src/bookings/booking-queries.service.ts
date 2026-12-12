@@ -7,11 +7,87 @@ import {
 import type { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { companyBookings } from "./booking-flow";
-import type { BookingCard, BookingPage } from "./booking-queries.model";
+import { receiptPrice } from "./booking-pricing";
+import type {
+  BookingCard,
+  BookingPage,
+  BookingReceipt,
+} from "./booking-queries.model";
 
 @Injectable()
 export class BookingQueriesService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async receipt(customerId: string, id: string): Promise<BookingReceipt> {
+    const row = await this.prisma.$transaction(
+      (tx) =>
+        tx.booking.findFirst({
+          where: { id, customerId },
+          select: {
+            id: true,
+            status: true,
+            vehiclePlate: true,
+            startsAt: true,
+            endsAt: true,
+            hourlyRateCents: true,
+            totalCents: true,
+            slot: {
+              select: {
+                type: true,
+                garageId: true,
+                garage: { select: { name: true } },
+              },
+            },
+            valetTasks: { select: { leg: true, location: true } },
+            timeline: {
+              orderBy: { step: "asc" },
+              select: {
+                id: true,
+                step: true,
+                status: true,
+                occurredAt: true,
+                actor: { select: { name: true } },
+              },
+            },
+          },
+        }),
+      { isolationLevel: "RepeatableRead" },
+    );
+    if (
+      !row ||
+      !row.vehiclePlate ||
+      row.totalCents == null ||
+      row.hourlyRateCents == null
+    )
+      throw new NotFoundException("Booking not found.");
+    const pickupLocation =
+      row.valetTasks.find((t) => t.leg === "PICKUP")?.location ?? null;
+    const dropoffLocation =
+      row.valetTasks.find((t) => t.leg === "RETURN")?.location ?? null;
+    return {
+      id: row.id,
+      status: row.status,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+      vehiclePlate: row.vehiclePlate,
+      garageId: row.slot.garageId,
+      garageName: row.slot.garage.name,
+      type: row.slot.type,
+      pickupLocation,
+      dropoffLocation,
+      quote: receiptPrice(
+        row.hourlyRateCents,
+        row.totalCents,
+        row,
+        !!pickupLocation,
+        !!dropoffLocation,
+      ),
+      timeline: row.timeline.map(({ actor, ...event }) => ({
+        ...event,
+        actorName: actor?.name ?? null,
+      })),
+    };
+  }
 
   mine(customerId: string, skip: number, take: number) {
     return this.page({ customerId }, skip, take);

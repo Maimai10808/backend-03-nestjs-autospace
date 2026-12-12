@@ -227,6 +227,55 @@ console.log(
   "PASS verified detail, lowest available rate, cent rounding, valet fees and no quote writes",
 );
 
+const priceChanged = {
+  ...draft(input),
+  expectedTotalCents: offered.totalCents + 1,
+};
+if (mock) {
+  await post(
+    "/stripe/checkouts",
+    { ...priceChanged, requestId: randomUUID() },
+    alice,
+    409,
+  );
+} else {
+  expectError(
+    await gql(
+      "mutation($input:CreateBookingInput!){createBooking(input:$input){id}}",
+      { input: priceChanged },
+      alice,
+    ),
+    "CONFLICT",
+    "stale price",
+  );
+}
+assert.equal(counts(), before);
+
+async function receipt(id, status) {
+  const query = `query Receipt($id:ID!){myBooking(id:$id){id status pickupLocation dropoffLocation quote{hourlyRateCents parkingCents pickupCents dropoffCents totalCents currency} timeline{step status}}}`;
+  expectError(
+    await gql(query, { id }, bob),
+    "NOT_FOUND",
+    "other customer receipt",
+  );
+  expectError(
+    await gql(query, { id }, aria),
+    "FORBIDDEN",
+    "manager cannot read customer receipt",
+  );
+  const row = field(await gql(query, { id }, alice), "myBooking");
+  assert.deepEqual(row, {
+    id,
+    status,
+    pickupLocation: "Pier",
+    dropoffLocation: "Union Square",
+    quote: offered,
+    timeline: status === "BOOKED" ? [{ step: 1, status }] : [],
+  });
+}
+console.log(
+  "PASS price drift rejects booking before any reservation or payment is stored",
+);
 if (mock) {
   for (const changes of [
     { startsAt: new Date(Date.now() + 600000).toISOString() },
@@ -258,12 +307,15 @@ if (mock) {
   console.log(
     "PASS Checkout agrees with quote; pending reservations occupy inventory but stay out of confirmed lists",
   );
+  await receipt(held.bookingId, "PENDING_PAYMENT");
   await notifyCheckout(held, false);
+  await receipt(held.bookingId, "EXPIRED");
   assert.deepEqual(await mine(alice), empty);
   assert.deepEqual(await company(aria, id), empty);
   assert.deepEqual(await quote(), offered);
   const paid = await checkout();
   await notifyCheckout(paid);
+  await receipt(paid.bookingId, "BOOKED");
   const confirmed = await mine(alice);
   assert.equal(confirmed.total, 1);
   assert.equal(confirmed.items.length, 1);
@@ -392,6 +444,7 @@ if (mock) {
   );
   await setGarageVerified(id, false);
   await hidden(id);
+  await receipt(first.id, "BOOKED");
   assert.deepEqual(await mine(alice), snapshot);
   assert.equal((await company(aria, id)).total, 11);
   assert((await areas()).includes(zone));

@@ -24,6 +24,9 @@ export class CreateBookingInput {
   @Field(() => String)
   endsAt!: string;
 
+  @Field(() => Int, { nullable: true })
+  expectedTotalCents?: number | null;
+
   @Field(() => String)
   vehiclePlate!: string;
 

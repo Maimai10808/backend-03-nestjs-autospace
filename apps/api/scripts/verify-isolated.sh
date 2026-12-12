@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 suite="${1:-default}"
-if [[ $# -gt 1 || ( "$suite" != "default" && "$suite" != "--admin" && "$suite" != "--queries" && "$suite" != "--all" ) ]]; then
-  echo "Usage: bash scripts/verify-isolated.sh [--admin | --queries | --all]" >&2
+if [[ $# -gt 1 || ( "$suite" != "default" && "$suite" != "--admin" && "$suite" != "--queries" && "$suite" != "--web" && "$suite" != "--platform" && "$suite" != "--all" ) ]]; then
+  echo "Usage: bash scripts/verify-isolated.sh [--admin | --queries | --platform | --web | --all]" >&2
   exit 2
 fi
 
@@ -34,7 +34,8 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-export NODE_ENV=test POSTGRES_USER=autospace POSTGRES_DB=autospace
+export NODE_ENV=test HOST=127.0.0.1 SWAGGER_ENABLED=false CORS_ORIGINS=""
+export POSTGRES_USER=autospace POSTGRES_DB=autospace
 POSTGRES_PASSWORD=$(random_hex 16)
 export POSTGRES_PASSWORD
 container=$(docker run --rm -d --name "autospace-api-verify-$(random_hex 6)" \
@@ -64,6 +65,11 @@ pnpm db:migrate
 pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 node dist/seed.js
 
+if [[ "$suite" == "--platform" || "$suite" == "--all" ]]; then
+  node scripts/verify-platform.mjs
+  if [[ "$suite" == "--platform" ]]; then exit 0; fi
+fi
+
 verify_mode() {
   export STRIPE_MODE="$1"
   PORT=$(node -e 'const server=require("node:net").createServer(); server.listen(0, "127.0.0.1", () => { console.log(server.address().port);server.close(); })')
@@ -84,6 +90,13 @@ verify_mode() {
   for script in "$@"; do node "$script"; done
   stop_server
 }
+
+if [[ "$suite" == "--web" ]]; then
+  verify_mode mock ../web/scripts/verify-stack.mjs
+  verify_mode off ../web/scripts/verify-stack.mjs
+  echo "PASS Web integration checks completed"
+  exit 0
+fi
 
 mock_checks=()
 off_checks=()
@@ -106,9 +119,14 @@ if [[ "$suite" == "default" || "$suite" == "--all" ]]; then
   off_checks+=(scripts/verify-visit-db.mjs scripts/verify-valet-db.mjs)
 fi
 
+if [[ "$suite" == "--all" ]]; then
+  off_checks+=(scripts/verify-identity.mjs)
+fi
 verify_mode mock "${mock_checks[@]}"
 verify_mode off "${off_checks[@]}"
-if $query_checks; then
+if [[ "$suite" == "--all" ]]; then
+  echo "PASS full API regression and platform checks"
+elif $query_checks; then
   echo "PASS lesson 11 — all checks completed"
 else
   echo "PASS lesson 10 — all checks completed"

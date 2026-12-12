@@ -28,6 +28,8 @@ async function request(path, body, token) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      // 同步 docker exec 期间连接可能已空闲超时。写入探针用新连接，避免重放请求。
+      ...(container ? { Connection: "close" } : {}),
       ...(token ? { Authorization: "Bearer " + token } : {}),
     },
     body: JSON.stringify(body),

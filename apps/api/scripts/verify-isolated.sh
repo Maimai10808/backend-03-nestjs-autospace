@@ -2,6 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+suite="${1:-default}"
+if [[ $# -gt 1 || ( "$suite" != "default" && "$suite" != "--admin" && "$suite" != "--all" ) ]]; then
+  echo "Usage: bash scripts/verify-isolated.sh [--admin | --all]" >&2
+  exit 2
+fi
+
 # 把本地演示凭据和容器名限定在本次运行，绝不复用开发库。
 random_hex() { node -p 'require("node:crypto").randomBytes(Number(process.argv[1])).toString("hex")' "$1"; }
 server=""
@@ -45,6 +51,7 @@ docker exec "$container" pg_isready -h 127.0.0.1 -U autospace -d autospace
 pnpm db:generate
 pnpm build
 pnpm db:migrate
+pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 node dist/seed.js
 
 verify_mode() {
@@ -67,7 +74,20 @@ verify_mode() {
   for script in "$@"; do node "$script"; done
   stop_server
 }
-verify_mode mock scripts/verify-visit.mjs scripts/verify-valet.mjs
-echo "Expect seven deliberate constraint errors (23514) when checking task and timeline rollback."
-verify_mode off scripts/verify-visit-db.mjs scripts/verify-valet-db.mjs
-echo "PASS lesson 9 — all checks completed"
+
+mock_checks=(scripts/verify-admin.mjs)
+off_checks=(scripts/verify-admin.mjs scripts/verify-admin-db.mjs)
+if [[ "$suite" == "--all" ]]; then
+  docker exec -i "$container" psql -Xq -v ON_ERROR_STOP=1 -U autospace -d autospace < scripts/search-fixtures.sql
+  mock_checks+=(scripts/verify-stripe.mjs)
+  off_checks+=(scripts/verify-search.mjs scripts/verify-booking.mjs)
+fi
+if [[ "$suite" != "--admin" ]]; then
+  mock_checks+=(scripts/verify-visit.mjs scripts/verify-valet.mjs)
+  off_checks+=(scripts/verify-visit-db.mjs scripts/verify-valet-db.mjs)
+fi
+
+echo "Rollback checks deliberately trigger PostgreSQL constraint errors (23514)."
+verify_mode mock "${mock_checks[@]}"
+verify_mode off "${off_checks[@]}"
+echo "PASS lesson 10 — all checks completed"

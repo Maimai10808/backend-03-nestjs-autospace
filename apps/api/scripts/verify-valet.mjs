@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import Stripe from "stripe";
+import { api, setGarageVerified } from "./review-garage.mjs";
 
 const env = process.env;
-const api = env.LESSON_API_URL ?? "http://127.0.0.1:" + (env.PORT ?? 3118);
-assert.match(api, /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.equal(env.STRIPE_MODE, "mock");
 assert(env.AUTH_SEED_PASSWORD && env.STRIPE_WEBHOOK_SECRET);
 
@@ -74,6 +73,8 @@ const { createGarage: garage } = ok(
     },
   ),
 );
+
+await setGarageVerified(garage.id, true);
 
 const pickupLocation = "Ferry Building";
 const dropoffLocation = "Union Square";
@@ -202,6 +203,8 @@ const both = await checkout(4, { pickupLocation, dropoffLocation }, 2600);
 const id = both.bookingId;
 assert.deepEqual(await list(jules, id), []);
 denied(await claim(jules, id, "PICKUP"), "CONFLICT");
+// 在已预留的订单付款前下架，验证双程代泊仍可履约。
+await setGarageVerified(garage.id, false);
 await notify(both);
 await progress(id, ["BOOKED"]);
 console.log(
@@ -299,6 +302,8 @@ assert.deepEqual(
   [null, first, first, "Aria Patel", second, "Aria Patel", second],
 );
 console.table(timeline);
+console.log("PASS existing two-leg valet booking survives garage unlisting");
+await setGarageVerified(garage.id, true);
 console.log(
   "PASS owner-only codes, assignee-only completion, wrong code, no skipping, seven events after replay",
 );

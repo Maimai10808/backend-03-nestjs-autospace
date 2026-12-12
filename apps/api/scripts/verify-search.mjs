@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
+import { api, setGarageVerified } from "./review-garage.mjs";
 
-const api = (process.env.LESSON_API_URL ?? "http://127.0.0.1:3118").replace(
-  /\/$/,
-  "",
-);
 const mainId = "5a000001-0000-4000-8000-000000000001";
 const annexId = "5a000001-0000-4000-8000-000000000002";
 const farId = "5a000001-0000-4000-8000-000000000003";
@@ -56,6 +53,18 @@ async function expectGraphqlError(query, variables, code, label) {
   assert.equal(body.errors[0].extensions?.code, code, label);
   assert(!body.data?.searchGarages, label + " returned search data");
 }
+
+for (const id of [mainId, annexId, farId, downtownId]) {
+  await setGarageVerified(id, true);
+}
+
+// Pending 在区域内有便宜的空闲车位，未获审核时也不应公开。
+expectIds(
+  await search({ ...base, maxHourlyRateCents: 100 }),
+  [],
+  "pending garage stays private despite a free slot",
+);
+console.log("PASS public search excludes unverified inventory");
 
 const baseResults = await search(base);
 expectIds(

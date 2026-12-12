@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { api, setGarageVerified } from "./review-garage.mjs";
 
-const api = (process.env.LESSON_API_URL ?? "http://127.0.0.1:3118").replace(
-  /\/$/,
-  "",
-);
 const managerPassword = process.env.AUTH_SEED_PASSWORD;
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 const container = process.env.LESSON_DB_CONTAINER;
@@ -118,6 +115,7 @@ async function garage(label, managerToken) {
   );
   assert.equal(result.errors, undefined, JSON.stringify(result.errors));
   assertUuid(result.data.createGarage.id);
+  await setGarageVerified(result.data.createGarage.id, true);
   return result.data.createGarage;
 }
 
@@ -276,11 +274,9 @@ function expectSingleConfirmation(value, event) {
 }
 
 async function main() {
-  const [manager, firstCustomer, secondCustomer] = await Promise.all([
-    login("aria@autospace.test", managerPassword),
-    customer("First"),
-    customer("Second"),
-  ]);
+  const manager = await login("aria@autospace.test", managerPassword);
+  const firstCustomer = await customer("First");
+  const secondCustomer = await customer("Second");
   const paidGarage = await garage("Paid", manager);
   const input = { ...bookingInput(paidGarage.id), requestId: randomUUID() };
   await expectSearch(paidGarage, true);

@@ -141,9 +141,10 @@ export class StripeService {
           },
         );
       } catch (error) {
-        // The concurrent retry may lose allocation or the request key after its peer commits.
+        // 另一请求可能已经占位，随后车库下架。只复用同一顾客的相同请求。
         if (
           !(error instanceof ConflictException) &&
+          !(error instanceof NotFoundException) &&
           !(
             error instanceof Prisma.PrismaClientKnownRequestError &&
             error.code === "P2002"

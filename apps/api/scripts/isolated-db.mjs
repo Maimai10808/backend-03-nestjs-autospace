@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
+import { createInterface } from "node:readline";
 import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -10,7 +11,7 @@ const container = process.env.LESSON_DB_CONTAINER;
 const run = randomBytes(5).toString("hex");
 assert(pass && container && container === process.env.AUTOSPACE_TEST_CONTAINER);
 assert.match(api, /^http:\/\/127\.0\.0\.1:\d+$/);
-assert.equal(process.env.STRIPE_MODE, "off");
+assert(["off", "mock"].includes(process.env.STRIPE_MODE));
 assert.match(
   execFileSync("docker", ["inspect", "--format", "{{.Name}}", container], {
     encoding: "utf8",
@@ -93,59 +94,69 @@ function expectError(result, code, reason) {
   assert(!result.data, reason + " unexpectedly returned data");
 }
 
-async function waitForSql(query, expected, label) {
-  const deadline = Date.now() + 2800;
-  while (Date.now() < deadline) {
-    if (db(query) === expected) return;
-    await delay(45);
-  }
-  throw new Error("Timed out waiting for " + label);
-}
-
-// 让两个 HTTP 请求同时在 PostgreSQL 内等待，不能只靠 Promise.all 推断锁竞争。
-async function raceOnRow({ bookingId, leg }, action, send) {
-  const id = uuid(bookingId);
+// 确认各个请求都在 PostgreSQL 内等待，不能只靠 Promise.all 推断锁竞争。
+async function raceOnRow(
+  { bookingId, leg, garageId },
+  action,
+  send,
+  count = 2,
+) {
+  const id = uuid(garageId ?? bookingId);
   if (leg !== undefined) assert(["PICKUP", "RETURN"].includes(leg));
-  const lock = leg
-    ? `SELECT leg FROM valet_tasks WHERE booking_id='${id}' AND leg='${leg}' FOR UPDATE;`
-    : `SELECT id FROM bookings WHERE id='${id}' FOR UPDATE;`;
-  const name = "autospace_gate_" + run;
+  const lock = garageId
+    ? `SELECT id FROM garages WHERE id='${id}' FOR UPDATE;`
+    : leg
+      ? `SELECT leg FROM valet_tasks WHERE booking_id='${id}' AND leg='${leg}' FOR UPDATE;`
+      : `SELECT id FROM bookings WHERE id='${id}' FOR UPDATE;`;
   const holder = spawn("docker", psql, {
-    stdio: ["pipe", "ignore", "inherit"],
+    stdio: ["pipe", "pipe", "inherit"],
   });
   const closed = once(holder, "close");
-  holder.stdin.write(
-    `BEGIN;
-    SET LOCAL application_name='${name}';
-    SET LOCAL idle_in_transaction_session_timeout='8s';
-    ${lock}
-  ` + "\n",
-  );
-  let operations;
+  // 复用持锁连接观察等待队列，避免每次检查都启动 docker exec 和 psql。
+  const output = createInterface({ input: holder.stdout })[
+    Symbol.asyncIterator
+  ]();
+  async function query(sql) {
+    holder.stdin.write(sql + "\n");
+    const line = await output.next();
+    assert(!line.done, "PostgreSQL test connection closed");
+    return line.value;
+  }
+  async function waitForBlocked(expected) {
+    const blockedSql = `WITH RECURSIVE blockers(pid) AS (
+      SELECT pg_backend_pid()
+      UNION
+      SELECT l.pid FROM pg_locks l JOIN blockers b ON b.pid = ANY(pg_blocking_pids(l.pid))
+      WHERE NOT l.granted
+    )
+    SELECT count(*) - 1 FROM blockers;`;
+    const deadline = Date.now() + 1300;
+    while (Date.now() < deadline) {
+      if (Number(await query(blockedSql)) === expected) return;
+      await delay(15);
+    }
+    throw new Error(
+      `Timed out waiting for ${expected} blocked requests in ${action}`,
+    );
+  }
+  const operations = [];
   try {
-    await waitForSql(
-      `SELECT count(*) FROM pg_stat_activity
-        WHERE application_name='${name}' AND state='idle in transaction';`,
-      "1",
-      "a held row",
-    );
-    operations = Promise.allSettled([send(0), send(1)]);
-    await waitForSql(
-      `WITH RECURSIVE blockers(pid) AS (
-        SELECT pid FROM pg_stat_activity WHERE application_name='${name}'
-        UNION
-        SELECT a.pid FROM pg_stat_activity a INNER JOIN blockers b ON b.pid=ANY(pg_blocking_pids(a.pid))
-      )
-      SELECT count(*) - 1 FROM blockers;`,
-      "2",
-      "two blocked " + action + " transactions",
-    );
+    const locked = await query(`BEGIN;
+      SET LOCAL idle_in_transaction_session_timeout='8s';
+      SET LOCAL lock_timeout='2s';
+      ${lock}`);
+    assert.equal(locked, leg ?? id);
+    for (let i = 0; i < count; i++) {
+      // 车库审核与预约需要指定排队顺序。先观察当前请求被阻塞，再发下一条。
+      operations.push(Promise.allSettled([send(i)]));
+      if (garageId || i === count - 1) await waitForBlocked(i + 1);
+    }
   } finally {
     holder.stdin.end("COMMIT;\n");
     const [exit] = await closed;
     assert.equal(exit, 0, "PostgreSQL test gate");
   }
-  return (await operations).map((item) => {
+  return (await Promise.all(operations)).map(([item]) => {
     if (item.status === "rejected") throw item.reason;
     return item.value;
   });

@@ -48,6 +48,7 @@ pnpm start
 - [ParkingAdapter](./apps/web/src/lib/parking/adapter.ts) 集中定义搜索、报价、结账、预约、公司管理、代泊与核验。Server Components 读取，Server Actions 验证输入和身份后写入。
 - [共享类型](./packages/types/src/index.ts) 独立于 HTTP 和 GraphQL。金额单位为美分。表单和订单按车库所在地的太平洋时间显示，数据层以带时区的时间戳比较区间，结束时刻可紧接下一笔预约。
 - [Mock 数据](./apps/web/src/lib/parking/mock.ts) 存放在单个 Node 进程里。刷新页面、切换角色和正常导航保留记录。重启 Web 进程恢复种子。角色身份与数据作用域由服务端检查。
-- [NestJS API](./apps/api/README.md) 已实现会话、公司权限、车库库存与搜索、预约、Stripe Checkout、车辆出入场和分程代泊。运行 `bash apps/api/scripts/verify-isolated.sh` 可在临时 PostgreSQL 上验证支付、并发抢单、交接和时间线回滚。Web 仍使用独立的 Mock，启动 API 不会切换工作台的数据源。
+- [NestJS API](./apps/api/README.md) 已实现会话、公司权限、车库库存与审核、搜索、预约、Stripe Checkout、车辆出入场和分程代泊。API 只允许公开搜索和新订已上架车库。Web 仍使用独立 Mock，核验只影响标记，启动 API 不会切换工作台的数据源。
+- 安装依赖并启动 Docker 后，运行 `bash apps/api/scripts/verify-isolated.sh --admin` 可在临时 PostgreSQL 上验证审核、下架与预约并发。使用 `--all` 回归第五至十课。
 
 课程参考 [Autospace 上集](https://www.youtube.com/watch?v=iOWWmfMRqs0) · [Autospace 下集](https://www.youtube.com/watch?v=HBbRaWVnynI) · [课程固定源码](https://github.com/karthickthankyou/autospace-workshop/tree/7f7ec21ca7e82be4b87942cf09dfea34d3bcbbe4)

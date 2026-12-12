@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import Stripe from "stripe";
+import { api, setGarageVerified } from "./review-garage.mjs";
 
 const env = process.env;
-const api = env.LESSON_API_URL ?? "http://127.0.0.1:" + (env.PORT ?? 3118);
-assert.match(api, /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.equal(env.STRIPE_MODE, "mock");
 assert(env.AUTH_SEED_PASSWORD && env.STRIPE_WEBHOOK_SECRET);
 
@@ -57,6 +56,8 @@ const { createGarage } = await gql(
     },
   },
 );
+
+await setGarageVerified(createGarage.id, true);
 
 const start = Date.now() + 7200000;
 async function checkout() {

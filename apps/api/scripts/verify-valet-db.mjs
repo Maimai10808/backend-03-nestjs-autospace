@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setGarageVerified } from "./review-garage.mjs";
 import {
   db,
   expectError,
@@ -33,6 +34,7 @@ const garage = field(
   ),
   "createGarage",
 );
+await setGarageVerified(garage.id, true);
 const window = {
   type: "CAR",
   startsAt: new Date(Date.now() + 7200000).toISOString(),

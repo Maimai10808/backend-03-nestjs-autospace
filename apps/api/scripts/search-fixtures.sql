@@ -7,7 +7,7 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO garages (id, company_id, name, description, verified) VALUES
   ('5a000001-0000-4000-8000-000000000001', '5a000000-0000-4000-8000-000000000001',
-   'Lesson 5 Harbor Main', 'Mixed inventory and one booked car slot', true),
+   'Lesson 5 Harbor Main', 'Mixed inventory and one booked car slot', false),
   ('5a000001-0000-4000-8000-000000000002', '5a000000-0000-4000-8000-000000000001',
    'Lesson 5 Harbor Annex', 'A booked car slot and a free bicycle slot', false),
   ('5a000001-0000-4000-8000-000000000003', '5a000000-0000-4000-8000-000000000001',
@@ -15,7 +15,9 @@ INSERT INTO garages (id, company_id, name, description, verified) VALUES
   ('5a000001-0000-4000-8000-000000000004', '5a000000-0000-4000-8000-000000000002',
    'Lesson 5 Downtown', 'A car slot inside the viewport in a different zone', false),
   ('5a000001-0000-4000-8000-000000000005', '5a000000-0000-4000-8000-000000000001',
-   'Lesson 5 Harbor Empty', 'No inventory', false)
+   'Lesson 5 Harbor Empty', 'No inventory', false),
+  ('5a000001-0000-4000-8000-000000000006', '5a000000-0000-4000-8000-000000000001',
+   'Lesson 5 Harbor Pending', 'A free car slot awaiting approval', false)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO garage_addresses (garage_id, address, zone, latitude, longitude) VALUES
@@ -23,7 +25,8 @@ INSERT INTO garage_addresses (garage_id, address, zone, latitude, longitude) VAL
   ('5a000001-0000-4000-8000-000000000002', '2 Harbor Street', 'Lesson 5 Harbor', 37.76, -122.41),
   ('5a000001-0000-4000-8000-000000000003', '3 Harbor Street', 'Lesson 5 Harbor', 37.90, -122.41),
   ('5a000001-0000-4000-8000-000000000004', '4 Market Street', 'Lesson 5 Downtown', 37.77, -122.41),
-  ('5a000001-0000-4000-8000-000000000005', '5 Harbor Street', 'Lesson 5 Harbor', 37.77, -122.41)
+  ('5a000001-0000-4000-8000-000000000005', '5 Harbor Street', 'Lesson 5 Harbor', 37.77, -122.41),
+  ('5a000001-0000-4000-8000-000000000006', '6 Harbor Street', 'Lesson 5 Harbor', 37.77, -122.41)
 ON CONFLICT (garage_id) DO NOTHING;
 
 INSERT INTO slots (id, garage_id, type, hourly_rate_cents) VALUES
@@ -34,7 +37,8 @@ INSERT INTO slots (id, garage_id, type, hourly_rate_cents) VALUES
   ('5a000002-0000-4000-8000-000000000005', '5a000001-0000-4000-8000-000000000002', 'CAR', 800),
   ('5a000002-0000-4000-8000-000000000006', '5a000001-0000-4000-8000-000000000002', 'BICYCLE', 200),
   ('5a000002-0000-4000-8000-000000000007', '5a000001-0000-4000-8000-000000000003', 'CAR', 900),
-  ('5a000002-0000-4000-8000-000000000008', '5a000001-0000-4000-8000-000000000004', 'CAR', 600)
+  ('5a000002-0000-4000-8000-000000000008', '5a000001-0000-4000-8000-000000000004', 'CAR', 600),
+  ('5a000002-0000-4000-8000-000000000009', '5a000001-0000-4000-8000-000000000006', 'CAR', 100)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO bookings (id, slot_id, starts_at, ends_at) VALUES

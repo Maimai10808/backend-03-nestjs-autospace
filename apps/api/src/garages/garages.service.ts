@@ -9,7 +9,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import type { GarageDraft, SlotBatch } from "./garage.input";
 import type { GarageView } from "./garage.model";
 
-const garageSelect = {
+export const garageSelect = {
   id: true,
   companyId: true,
   name: true,
@@ -33,7 +33,7 @@ const garageSelect = {
 
 type GarageRecord = Prisma.GarageGetPayload<{ select: typeof garageSelect }>;
 
-function toGarageView({ address, ...garage }: GarageRecord): GarageView {
+export function toGarageView({ address, ...garage }: GarageRecord): GarageView {
   if (!address)
     throw new InternalServerErrorException("Garage address is missing.");
   return { ...garage, ...address };

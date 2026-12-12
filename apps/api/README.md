@@ -18,6 +18,8 @@
 
 第九课增加代客泊车。顾客预约时可以选取车、还车或双程服务。同公司的代泊员按程领单，领取人用顾客提供的交接码完成该程。
 
+第十课增加平台管理员审核。新车库需经管理员上架才能公开搜索和接受新预约。下架后已有预约仍可继续支付和履约。
+
 ## 本地启动
 
 需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。以下命令均在 monorepo 根目录执行。首次创建本地环境文件时使用模板，已有文件则按模板补齐缺少的配置。
@@ -249,7 +251,7 @@ aria_token=$(login_demo aria@autospace.test)
 drew_token=$(login_demo drew@autospace.test)
 
 created_garage=$(gql "$aria_token" '{
-  "query":"mutation ($input: CreateGarageInput!) { createGarage(input: $input) { id companyId name address zone slots { id type hourlyRateCents } } }",
+  "query":"mutation ($input: CreateGarageInput!) { createGarage(input: $input) { id companyId name address zone verified slots { id type hourlyRateCents } } }",
   "variables":{"input":{
     "name":"Harbor Annex","address":"100 Harbor Street","zone":"Harbor",
     "latitude":37.77,"longitude":-122.41,
@@ -296,13 +298,13 @@ pnpm --filter @autospace/api build
 pnpm --filter @autospace/api start
 ```
 
-另开终端，在仓库根目录向本地 Compose 演示库导入固定 ID 的搜索数据，再运行验收脚本。演示数据可以重复导入，按需和 `db:seed` 一起使用。
+另开终端，在仓库根目录向本地 Compose 演示库导入固定 ID 的搜索数据。先按[本地启动](#本地启动)完成 `db:seed`。脚本使用 Mina 的身份上架演示车库，保留有空位的 `Lesson 5 Harbor Pending` 为未审核状态，验证公开搜索会过滤它。
 
 ```sh
 docker compose -f apps/api/compose.yml exec -T db \
   psql -X -v ON_ERROR_STOP=1 -U autospace -d autospace \
   < apps/api/scripts/search-fixtures.sql
-node apps/api/scripts/verify-search.mjs
+node --env-file=apps/api/.env apps/api/scripts/verify-search.mjs
 ```
 
 脚本默认请求 `http://127.0.0.1:3118`，可用 `LESSON_API_URL` 指定其他地址。它覆盖区域与地图边界、车型、价格和库存聚合、时段相接、等价的时区偏移、非法输入，以及公开搜索与经理查询的权限边界。
@@ -347,7 +349,7 @@ pnpm --filter @autospace/api start
 
 使用默认的 `STRIPE_MODE=off` 复验本课。顾客登录后可带 Bearer Token 调用 `createBooking(input: CreateBookingInput!)`。输入包含 `garageId`、`type`、`startsAt`、`endsAt`、`vehiclePlate` 和 `phone`。时间必须在未来且带时区，结束必须晚于开始。后端从 JWT 读取顾客身份，选出符合条件的最低价车位，并用成交时价和停车时长计算总价，向上取整到美分。此模式直接保存预约和首条 `BOOKED` 时间线。 [预约 Resolver](src/bookings/bookings.resolver.ts) · [选位与计价](src/bookings/bookings.service.ts)
 
-保留 API 进程，另开终端运行验收脚本。脚本默认请求 `http://127.0.0.1:3118`，可设置 `LESSON_API_URL`。它会在演示库创建测试账号、车库、车位和预约。
+手动预约第四课的车库时，先按第十课的[管理员操作](#管理员操作)上架。第六至九课的验收脚本会自动用 Mina 上架新建的测试车库。保留 API 进程，另开终端运行脚本。脚本默认请求 `http://127.0.0.1:3118`，可设置 `LESSON_API_URL`。它会在演示库创建测试账号、车库、车位和预约。
 
 ```sh
 node --env-file=apps/api/.env apps/api/scripts/verify-booking.mjs
@@ -419,7 +421,7 @@ stripe listen --events checkout.session.completed,checkout.session.expired \
   --forward-to http://127.0.0.1:3118/stripe/webhook
 ```
 
-在 `apps/api/.env` 中选择 `test`，填写同一测试环境的 API 密钥与本次 CLI 输出的签名密钥，重启 API。准备第二课的有效顾客令牌 `customer_token` 和第四课有空闲轿车位的 `garage_id`。以下示例预约两小时后的一小时车位。需要重试时沿用已有的 `checkout_body`，只重跑请求。
+在 `apps/api/.env` 中选择 `test`，填写同一测试环境的 API 密钥与本次 CLI 输出的签名密钥，重启 API。准备第二课的有效顾客令牌 `customer_token` 和已[上架](#管理员操作)且有空闲轿车位的 `garage_id`。以下示例预约两小时后的一小时车位。需要重试时沿用已有的 `checkout_body`，只重跑请求。
 
 ```sh
 api=http://127.0.0.1:3118
@@ -454,7 +456,7 @@ pnpm install --frozen-lockfile
 bash apps/api/scripts/verify-isolated.sh
 ```
 
-[隔离脚本](scripts/verify-isolated.sh) 使用独立的 PostgreSQL 17 容器、随机本机端口和临时凭据。完成迁移、编译和种子初始化后，脚本分两轮启动 API，同时验证第八课的自驾和第九课的代泊，结束后停止测试 API 并移除容器。
+[隔离脚本](scripts/verify-isolated.sh) 使用独立的 PostgreSQL 17 容器、随机本机端口和临时凭据。完成迁移、编译和种子初始化后，脚本分两轮启动 API，默认验证第八课的自驾、第九课的代泊和第十课的审核，结束后停止测试 API 并移除容器。
 
 1. [支付与入出场](scripts/verify-visit.mjs) 使用 `mock`。脚本注册顾客、登录 Aria、创建车库并发送本地签名的模拟 Stripe 事件。顾客最终应读到三条有序记录，出场后再收到同一 Session 的成功通知也不会退回 `BOOKED`。
 2. [数据库验收](scripts/verify-visit-db.mjs) 使用 `off` 直接预约。脚本检查跨公司隔离和角色权限，再让两个请求同时等待同一笔预约的行锁。入场、出场各应成功一次，另一次返回 `CONFLICT`，每步只多一条记录。脚本还会分别强制入场、出场事件插入失败，确认状态和历史一起回滚，解除故障后可重试。两次故障注入可能产生预期的数据库错误日志，请以各项 `PASS` 和脚本退出码 0 为准。
@@ -509,9 +511,9 @@ pnpm install --frozen-lockfile
 bash apps/api/scripts/verify-isolated.sh
 ```
 
-- [业务验收](scripts/verify-valet.mjs) 在 `mock` 模式验证计价、Checkout 重试、签名回调和单程、双程交接。待支付或已过期的任务不可领取。复用同一 `requestId` 改动取车或还车地点会得到 HTTP `409`。
+- [业务验收](scripts/verify-valet.mjs) 在 `mock` 模式验证计价、Checkout 重试、签名回调和单程、双程交接。待支付或已过期的任务不可领取。双程用例在预留后、付款前下架车库，验证已有订单仍可支付、取车和还车。复用同一 `requestId` 改动取车或还车地点会得到 HTTP `409`。
 - [并发与回滚验收](scripts/verify-valet-db.mjs) 在 `off` 模式用 PostgreSQL 行锁让两个请求同时等待。Jules 和 Jamie 抢同一程时仅一人成功，领取人重复确认也仅成功一次。每轮另一请求得到 `CONFLICT`，数据库只多一条事件。
-- 合计会触发七次预期的 `23514` 约束错误，包括第八课两次入出场、一次创建还车任务和四次代泊时间线故障。脚本会核对失败前后的数据并重试。以最后的 `PASS lesson 9 — all checks completed` 和退出码 0 为准。
+- 脚本会故意触发 `23514` 约束错误，验证还车任务和代泊时间线写入失败后的回滚。脚本会核对失败前后的数据并重试，以各项 `PASS` 和退出码 0 为准。
 
 ### 在本地演示库走完双程代泊
 
@@ -523,7 +525,7 @@ bash apps/api/scripts/verify-isolated.sh
 node --env-file=apps/api/.env apps/api/scripts/verify-valet.mjs
 ```
 
-手动实验可选用第四课 Aria 创建的空闲车库。给第六课的预约输入或第七课的 Checkout 请求增加 `pickupLocation: "Ferry Building"` 和 `dropoffLocation: "Union Square"`，记下预约 UUID。两个地点都可省略，去掉首尾空白后最多 160 个字符，空白视为未选。[预约服务](src/bookings/bookings.service.ts) 按非空地点各收 700 美分，与预约同一事务创建对应的 `ValetTask`。自驾、单程、双程分别产生 3、5、7 条完整时间线记录。
+手动实验可选用第四课 Aria 创建、已[上架](#管理员操作)且有空位的车库。给第六课的预约输入或第七课的 Checkout 请求增加 `pickupLocation: "Ferry Building"` 和 `dropoffLocation: "Union Square"`，记下预约 UUID。两个地点都可省略，去掉首尾空白后最多 160 个字符，空白视为未选。[预约服务](src/bookings/bookings.service.ts) 按非空地点各收 700 美分，与预约同一事务创建对应的 `ValetTask`。自驾、单程、双程分别产生 3、5、7 条完整时间线记录。
 
 等状态到达 `BOOKED`，使用对应账号的 Bearer Token 向 `POST http://127.0.0.1:3118/graphql` 发送下列操作。所有写入用同一个 `bookingId`，领取人取自登录身份。代泊员可以先查 `{ valetTasks { bookingId leg location status bookingStatus assignedToMe } }`，只会看到同公司可领取的任务和本人已领、已完成的任务。
 
@@ -557,13 +559,58 @@ Sam 跨公司抢单或代泊员领取不存在的任务得到 `NOT_FOUND`，非�
 
 交接码按预约、行程和领取人派生，随业务阶段失效。上线前还需考虑独立过期时间、错误尝试限流、未领任务的位置脱敏、人员排班和改派。当前每种状态只能记录一次，支持改派前需调整事件唯一性。
 
+## 第十课验收 · 平台管理员与车库审核
+
+### 一次性验收
+
+启动 Docker，在仓库根目录执行。需要 Node.js 24、pnpm、Bash 和 curl，无需配置开发库或 Stripe 账号。
+
+```sh
+pnpm install --frozen-lockfile
+bash apps/api/scripts/verify-isolated.sh --admin
+```
+
+去掉 `--admin` 一起验证第八、九课。改为 `--all` 回归第五至十课。脚本使用临时 PostgreSQL 17，比较迁移结果与 Prisma Schema，分别以 `mock` 和 `off` 启动 API。
+
+- [接口验收](scripts/verify-admin.mjs) 用 Aria 和 Drew 创建两家公司的车库。Mina 可跨公司查询和审批。经理、代泊员和顾客访问审核接口得到 `FORBIDDEN`，未登录得到 `UNAUTHENTICATED`。脚本还验证伪造字段、上下架、直接预约、模拟支付与已有订单履约。并发下单时，若车库在同一笔 Checkout 的两次请求之间下架，同一顾客用原请求内容和请求 ID 仍能拿到原订单。换请求 ID 新订得到 `404`，沿用原 ID 修改内容得到 `409`。
+- [数据库验收](scripts/verify-admin-db.mjs) 让两次审核同时等待车库行锁，确认只新增一条审核记录。随后分别验证先下架和先预约两种顺序。故意让审核历史写入失败会触发 `23514`，脚本核对车库状态和历史一起回滚。以最后的 `PASS lesson 10 — all checks completed` 和退出码 0 为准。
+
+### 管理员操作
+
+从第九课升级时先停止旧 API，按[本地启动](#本地启动)重新生成 Prisma Client、应用[审核迁移](prisma/migrations/20261212060000_garage_reviews/migration.sql)、构建、运行种子并启动 API。迁移保留车库原有的 `verified`，历史从首次状态变更开始记录。另开终端复用第三课的 `api`、`login_demo`、`gql` 和第四课的 `garage_id`，在本地演示库中执行。
+
+```sh
+admin_token=$(login_demo mina@autospace.test)
+gql "$admin_token" '{"query":"{ adminGarages(verified:false, skip:0, take:20) { total items { id name companyName verified slotCount } } }"}'
+
+inspect_garage=$(node -p 'JSON.stringify({
+  query:"query ($id: ID!) { adminGarage(id: $id) { name zone address verified slots { type hourlyRateCents } reviews { verified adminName reviewedAt } } }",
+  variables:{id:process.argv[1]}
+})' "$garage_id")
+
+review_garage() {
+  gql "$admin_token" "$(node -p 'JSON.stringify({
+    query:"mutation ($id: ID!, $verified: Boolean!) { setGarageVerified(garageId: $id, verified: $verified) { id name verified } }",
+    variables:{id:process.argv[1], verified:JSON.parse(process.argv[2])}
+  })' "$garage_id" "$1")"
+}
+
+gql "$admin_token" "$inspect_garage"
+review_garage true
+gql "$admin_token" "$inspect_garage"
+```
+
+- [管理接口](src/garages/admin-garages.resolver.ts) 中 `adminGarages` 省略 `verified` 返回全部，`false` 同时包括未审核和已下架。默认 `skip=0`、`take=20`，每页 1–50 条。`slotCount` 是总库存。详情按变更顺序倒序返回最近 20 条审核记录，数据库保留完整历史。
+- 运行 `review_garage false` 下架，`review_garage true` 重新上架。[审核服务](src/garages/admin-garages.service.ts) 从当前身份取得审核人，使用 `FOR UPDATE` 锁住车库。同一状态重复提交不追加历史。再次执行 `gql "$admin_token" "$inspect_garage"` 核对。
+- 未上架的车库仍可由本公司经理管理。[公开搜索](src/garage-search/garage-search.service.ts) 会隐藏它。直接预约返回 GraphQL `NOT_FOUND`，新建 Checkout 在支付模式开启时返回 HTTP `404`。[预约分配](src/bookings/bookings.service.ts) 在事务中用 `FOR SHARE` 验证上架状态。先下架则拒绝新预约，先预留成功则原订单可继续支付和履约。
+
 ## Next.js 接入顺序
 
 当前前端使用可写的本地 Mock。后续从 Web 的 [ParkingAdapter](../web/src/lib/parking/adapter.ts) 和 [共享类型](../../packages/types/src/index.ts) 对接 NestJS。
 
 1. 先实现真实会话和公司成员权限，服务端从会话解析操作者。
-2. 接入公司、车库、车位和可用量查询。保持车库、车型和时段的页面输入契约。
+2. 接入公司、车库、车位和可用量查询。管理员用 `adminGarages` 分页、`adminGarage` 查看详情、`setGarageVerified` 上下架。审核后刷新列表和公开搜索。
 3. 接入 Checkout，保留每次结账的 `requestId`。跳转回来后用原顾客身份查询预约状态，等待 Webhook 确认。
 4. 经理端通过 `recordVisit` 办理入场和出场，顾客端通过 `bookingProgress` 读取时间线。
 5. 代泊员端对接 `valetTasks`、`claimValetTask` 和 `completeValetTask`，将 Web 的 `pickup` / `return` 映射为 GraphQL 的 `PICKUP` / `RETURN`。顾客端按程读取 `handoffCode`，领取冲突时重新拉取任务列表。
-6. 按模块增加 HTTP Adapter，并用真实后端重复 [浏览器验收](../../README.md#浏览器验收)。车库核验待后续接入。
+6. 按模块增加 HTTP Adapter，并用真实后端重复 [浏览器验收](../../README.md#浏览器验收)。第 4 步改为先确认顾客搜不到新车库，再验证 Mina 上架后可见、下架后隐藏且无法新订。

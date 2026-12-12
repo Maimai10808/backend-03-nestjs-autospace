@@ -72,10 +72,12 @@ export class BookingsService {
     for (let attempt = 0; attempt < allocationAttempts; attempt += 1) {
       const booking = await this.prisma.$transaction(
         async (tx) => {
-          const garage = await tx.garage.findUnique({
-            where: { id: garageId },
-            select: { id: true },
-          });
+          // 与撤销审核互斥。多个预约可以共享读锁，车位冲突由排斥约束处理。
+          const [garage] = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM garages
+            WHERE id = ${garageId}::uuid AND verified = TRUE
+            FOR SHARE
+          `;
           if (!garage) throw new NotFoundException("Garage not found.");
 
           const slot = await this.getFreeSlot(tx, input);

@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { api, setGarageVerified } from "./review-garage.mjs";
 
-const api = (process.env.LESSON_API_URL ?? "http://127.0.0.1:3118").replace(
-  /\/$/,
-  "",
-);
 const managerPassword = process.env.AUTH_SEED_PASSWORD;
 const container = process.env.LESSON_DB_CONTAINER;
 const run = randomBytes(5).toString("hex");
@@ -100,7 +97,9 @@ async function garage(label, batches, token) {
     },
     token,
   );
-  return resultField(result, "createGarage");
+  const created = resultField(result, "createGarage");
+  await setGarageVerified(created.id, true);
+  return created;
 }
 
 function batch(hourlyRateCents, count = 1, type = "CAR") {
@@ -298,11 +297,9 @@ async function verifyDatabase(
 }
 
 async function main() {
-  const [manager, sam, kim] = await Promise.all([
-    login("aria@autospace.test", managerPassword),
-    register("Sam"),
-    register("Kim"),
-  ]);
+  const manager = await login("aria@autospace.test", managerPassword);
+  const sam = await register("Sam");
+  const kim = await register("Kim");
 
   const cheapest = await garage(
     "Rates",

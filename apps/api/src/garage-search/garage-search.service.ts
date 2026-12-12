@@ -31,6 +31,7 @@ export class GarageSearchService {
       async (tx) => {
         const garages = await tx.garage.findMany({
           where: {
+            verified: true,
             address: {
               isNot: null,
               is: {

@@ -78,3 +78,9 @@ export class GarageSearchResult {
   @Field(() => [GarageAvailability])
   availability!: GarageAvailability[];
 }
+
+@ObjectType()
+export class PublicGarage extends GarageSearchResult {
+  @Field(() => [VehicleType])
+  supportedTypes!: VehicleType[];
+}

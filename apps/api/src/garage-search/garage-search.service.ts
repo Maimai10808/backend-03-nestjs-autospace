@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "../generated/prisma/client";
 import { withoutOverlappingBookings } from "../parking/availability";
 import { PrismaService } from "../prisma/prisma.service";
@@ -6,11 +6,70 @@ import type { GarageSearchCriteria } from "./garage-search.input";
 import type {
   GarageAvailability,
   GarageSearchResult,
+  PublicGarage,
 } from "./garage-search.model";
 
 @Injectable()
 export class GarageSearchService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async areas() {
+    const rows = await this.prisma.garageAddress.groupBy({
+      by: ["zone"],
+      where: { garage: { verified: true } },
+      orderBy: { zone: "asc" },
+    });
+    return rows.map((row) => row.zone);
+  }
+
+  detail(id: string, window: GarageSearchCriteria): Promise<PublicGarage> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const row = await tx.garage.findFirst({
+          where: { id, verified: true },
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            verified: true,
+            address: {
+              select: {
+                address: true,
+                zone: true,
+                latitude: true,
+                longitude: true,
+              },
+            },
+          },
+        });
+        if (!row?.address) throw new NotFoundException("Garage not found.");
+        const { address, ...garage } = row;
+        const types = await tx.slot.groupBy({
+          by: ["type"],
+          where: { garageId: id },
+          orderBy: { type: "asc" },
+        });
+        const free = await tx.slot.groupBy({
+          by: ["type"],
+          where: { garageId: id, bookings: withoutOverlappingBookings(window) },
+          _count: { _all: true },
+          _min: { hourlyRateCents: true },
+          orderBy: { type: "asc" },
+        });
+        return {
+          ...garage,
+          ...address,
+          supportedTypes: types.map((t) => t.type),
+          availability: free.map(({ type, _count, _min }) => ({
+            type,
+            count: _count._all,
+            hourlyRateCents: _min.hourlyRateCents!,
+          })),
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
 
   async search({
     startsAt,

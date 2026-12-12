@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @autospace/web dev",
+    "dev:nest": "PARKING_MODE=nest pnpm --filter @autospace/web dev",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,cjs,css,json,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,cjs,css,json,yml,yaml}\"",
     "lint": "pnpm --filter @autospace/web lint",

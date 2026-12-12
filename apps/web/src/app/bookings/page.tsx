@@ -1,4 +1,6 @@
-import { VEHICLE_LABELS, type Booking } from "@autospace/types";
+import type { CustomerBooking } from "@/lib/parking/adapter";
+import { Pagination, pageOffset } from "@/components/pagination";
+import { VEHICLE_LABELS } from "@autospace/types";
 import { ArrowUpRight, CircleParking, Plus } from "lucide-react";
 import Link from "next/link";
 import {
@@ -10,9 +12,19 @@ import {
 import { parking } from "@/lib/parking/adapter";
 import { requireActor } from "@/lib/parking/session";
 
-export default async function BookingsPage() {
-  const actor = await requireActor("customer", "/bookings");
-  const bookings = await parking.listMyBookings(actor);
+export default async function BookingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string | string[] }>;
+}) {
+  const actor = await requireActor("customer");
+  const take = 10;
+  const skip = pageOffset((await searchParams).page, take);
+  const { items: bookings, total } = await parking.listMyBookings(
+    actor,
+    skip,
+    take,
+  );
 
   return (
     <section className="wrap space-y-5 py-7 sm:space-y-7 sm:py-10">
@@ -38,19 +50,25 @@ export default async function BookingsPage() {
             </li>
           ))}
         </ul>
-      ) : (
+      ) : total === 0 ? (
         <CustomerEmpty
           title="No bookings yet"
-          description="Your reservations will appear here after you complete the demo checkout."
+          description="Your reservations will appear here after confirmation."
           href="/search"
           action="Find parking"
         />
-      )}
+      ) : null}
+      <Pagination
+        total={total}
+        take={take}
+        skip={skip}
+        href={(offset) => "/bookings?page=" + (offset / take + 1)}
+      />
     </section>
   );
 }
 
-function BookingCard({ booking }: { booking: Booking }) {
+function BookingCard({ booking }: { booking: CustomerBooking }) {
   return (
     <article className="card h-full space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -70,7 +88,7 @@ function BookingCard({ booking }: { booking: Booking }) {
       <BookingWindow startsAt={booking.startsAt} endsAt={booking.endsAt} />
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e4e8df] pt-3">
         <span className="text-sm font-semibold">
-          {formatMoney(booking.quote.totalCents)}
+          {formatMoney(booking.totalCents)}
         </span>
         <Link
           href={"/bookings/" + booking.id}

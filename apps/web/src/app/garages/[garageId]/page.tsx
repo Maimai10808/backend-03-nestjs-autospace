@@ -1,4 +1,4 @@
-import { VEHICLE_LABELS, VEHICLE_TYPES } from "@autospace/types";
+import { VEHICLE_LABELS } from "@autospace/types";
 import { BadgeCheck, CarFront, CircleParking, LogIn } from "lucide-react";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -32,22 +32,16 @@ export default async function GaragePage({
     getActor(),
   ]);
   const { values, filters, error } = readSearch(query);
-  const garage = await parking.getGarage(garageId).catch((error: unknown) => {
-    if (error instanceof ParkingError && error.code === "NOT_FOUND") notFound();
-    throw error;
-  });
-  const matches = filters
-    ? await parking.searchGarages({
-        startsAt: filters.startsAt,
-        endsAt: filters.endsAt,
-        zone: garage.zone,
-      })
-    : [];
-  const availability =
-    matches.find((item) => item.id === garage.id)?.availability ?? [];
-  const types = VEHICLE_TYPES.filter((type) =>
-    garage.slots.some((slot) => slot.type === type),
-  );
+  const window = filters ?? readSearch({}).filters!;
+  const garage = await parking
+    .getGarage(garageId, { startsAt: window.startsAt, endsAt: window.endsAt })
+    .catch((error: unknown) => {
+      if (error instanceof ParkingError && error.code === "NOT_FOUND")
+        notFound();
+      throw error;
+    });
+  const availability = filters ? garage.availability : [];
+  const types = garage.supportedTypes;
   const login =
     "/login?" +
     new URLSearchParams({

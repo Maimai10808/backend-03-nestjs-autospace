@@ -11,6 +11,7 @@ import {
   QuoteSummary,
 } from "@/features/customer/presentation";
 import { localInputValue, searchPath } from "@/features/customer/search-query";
+import { nestMode, checkoutMode } from "@/lib/parking/mode";
 import { parking } from "@/lib/parking/adapter";
 import { ParkingError } from "@/lib/parking/errors";
 import { requireActor } from "@/lib/parking/session";
@@ -71,14 +72,51 @@ export default async function CheckoutPage({
           <div className="flex items-center gap-2">
             <CreditCard size={20} aria-hidden="true" />
             <h2 id="payment-heading" className="text-xl font-semibold">
-              Demo payment
+              {nestMode && checkoutMode === "test"
+                ? "Stripe test payment"
+                : nestMode && checkoutMode === "off"
+                  ? "Payment unavailable"
+                  : "Demo payment"}
             </h2>
           </div>
-          {checkout.status === "PENDING" ? (
+          {nestMode && checkout.status !== "PENDING" ? (
+            <>
+              <p role="status">
+                This checkout expired. The space has been released.
+              </p>
+              <a className="button" href={garagePath}>
+                Review a new quote
+              </a>
+            </>
+          ) : nestMode && checkoutMode === "off" ? (
+            <p role="status">
+              Checkout is disabled. Contact the garage about this pending
+              reservation.
+            </p>
+          ) : nestMode && checkoutMode === "test" ? (
             <>
               <p className="muted text-sm">
-                Choose a simulated outcome. A successful result reserves your
-                parking space.
+                Your reservation will appear after Stripe confirms the payment.
+                Refresh to check for confirmation.
+              </p>
+              {checkout.url && (
+                <a className="button" href={checkout.url}>
+                  Pay with Stripe
+                </a>
+              )}
+              <a
+                className="button button-secondary"
+                href={"/checkout/" + checkout.id}
+              >
+                Check payment status
+              </a>
+            </>
+          ) : checkout.status === "PENDING" ? (
+            <>
+              <p className="muted text-sm">
+                {nestMode
+                  ? "Your space is on hold. Simulate a successful payment to confirm it, or release it by canceling."
+                  : "Choose a simulated outcome. A successful result reserves your parking space."}
               </p>
               <PaymentForm checkoutId={checkout.id} />
             </>

@@ -8,6 +8,8 @@ import { SiteNav } from "@/components/site-nav";
 import { getActor } from "@/lib/parking/session";
 import { signOut } from "@/lib/parking/session-actions";
 import { roleLabel } from "@/lib/parking/session-path";
+import { nestMode, checkoutMode } from "@/lib/parking/mode";
+import { ParkingError } from "@/lib/parking/errors";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -18,7 +20,11 @@ export const metadata: Metadata = {
 export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const actor = await getActor();
+  const actor = await getActor().catch((error: unknown) => {
+    if (error instanceof ParkingError && error.code === "UNAVAILABLE")
+      return null;
+    throw error;
+  });
   return (
     <html lang="en">
       <body>
@@ -57,7 +63,9 @@ export default async function RootLayout({
                 </>
               ) : (
                 <Button asChild size="sm">
-                  <Link href="/login">Demo sign in</Link>
+                  <Link href="/login">
+                    {nestMode ? "Sign in" : "Demo sign in"}
+                  </Link>
                 </Button>
               )}
             </div>
@@ -69,7 +77,15 @@ export default async function RootLayout({
         <footer className="site-footer">
           <div className="wrap">
             <span>Autospace Lab</span>
-            <span>Local demo · Mock reservations</span>
+            <span>
+              {nestMode
+                ? checkoutMode === "off"
+                  ? "Direct reservations"
+                  : checkoutMode === "mock"
+                    ? "Local test payments"
+                    : "Stripe test payments"
+                : "Local demo · Mock reservations"}
+            </span>
           </div>
         </footer>
       </body>

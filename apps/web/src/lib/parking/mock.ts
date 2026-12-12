@@ -327,6 +327,10 @@ function valetBooking(valet: Actor, id: string, leg: Leg) {
   return stored;
 }
 
+function page<T>(items: T[], skip = 0, take = 20) {
+  return { total: items.length, items: items.slice(skip, skip + take) };
+}
+
 export const mockParking: ParkingAdapter = {
   async listGarageAreas() {
     return [...new Set(data().garages.map(({ zone }) => zone))].sort();
@@ -386,8 +390,18 @@ export const mockParking: ParkingAdapter = {
     });
   },
 
-  async getGarage(id) {
-    return structuredClone(publicGarage(id));
+  async getGarage(id, window) {
+    const garage = structuredClone(publicGarage(id));
+    const result = (await mockParking.searchGarages(window)).find(
+      (row) => row.id === id,
+    );
+    return {
+      ...garage,
+      supportedTypes: VEHICLE_TYPES.filter((type) =>
+        garage.slots.some((slot) => slot.type === type),
+      ),
+      availability: result?.availability ?? [],
+    };
   },
 
   async quote(actor, bookingInput) {
@@ -488,11 +502,18 @@ export const mockParking: ParkingAdapter = {
     return structuredClone(checkout);
   },
 
-  async listMyBookings(actor) {
+  async listMyBookings(actor, skip, take) {
     const customer = requireRole(actor, "customer");
-    return data()
-      .bookings.filter(({ booking }) => booking.customerId === customer.id)
-      .map((booking) => viewBooking(booking, true));
+    return page(
+      data()
+        .bookings.filter(({ booking }) => booking.customerId === customer.id)
+        .map(({ booking }) => ({
+          ...booking,
+          totalCents: booking.quote.totalCents,
+        })),
+      skip,
+      take,
+    );
   },
 
   async getBooking(actor, id) {
@@ -581,16 +602,33 @@ export const mockParking: ParkingAdapter = {
     return structuredClone(garage);
   },
 
-  async listCompanyBookings(actor, garageId) {
+  async getCompanyGarage(actor, id) {
+    const manager = requireRole(actor, "manager");
+    return structuredClone(
+      data().garages.find(
+        (g) => g.companyId === manager.companyId && g.id === id,
+      ) ?? null,
+    );
+  },
+
+  async listCompanyBookings(actor, garageId, skip, take) {
     const manager = requireRole(actor, "manager");
     if (garageId !== undefined) companyGarage(manager, garageId);
-    return data()
-      .bookings.filter(
-        ({ booking }) =>
-          booking.companyId === manager.companyId &&
-          (garageId === undefined || booking.garageId === garageId),
-      )
-      .map((booking) => viewBooking(booking));
+    return page(
+      data()
+        .bookings.filter(
+          ({ booking }) =>
+            booking.companyId === manager.companyId &&
+            (garageId === undefined || booking.garageId === garageId),
+        )
+        .map((stored) => ({
+          ...viewBooking(stored),
+          hasPickup: !!stored.booking.pickupLocation,
+          hasDropoff: !!stored.booking.dropoffLocation,
+        })),
+      skip,
+      take,
+    );
   },
 
   async recordVisit(actor, id, action) {
@@ -705,9 +743,19 @@ export const mockParking: ParkingAdapter = {
     recordStatus(stored.booking, legRules[leg].done, valet);
   },
 
-  async listAdminGarages(actor) {
+  async listAdminGarages(actor, verified, skip, take) {
     requireRole(actor, "admin");
-    return structuredClone(data().garages);
+    return page(
+      data()
+        .garages.filter((g) => g.verified === verified)
+        .map((g) => ({
+          ...structuredClone(g),
+          companyName: data().companies.find((c) => c.id === g.companyId)?.name,
+          slotCount: g.slots.length,
+        })),
+      skip,
+      take,
+    );
   },
 
   async setGarageVerified(actor, id, verified) {

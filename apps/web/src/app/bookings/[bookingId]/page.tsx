@@ -40,7 +40,15 @@ export default async function BookingDetailPage({
             {booking.vehiclePlate}
           </p>
         </div>
-        <BookingStatusLabel status={booking.status} />
+        <div className="flex items-center gap-3">
+          <BookingStatusLabel status={booking.status} />
+          <a
+            className="button button-secondary button-sm"
+            href={"/bookings/" + booking.id}
+          >
+            Refresh status
+          </a>
+        </div>
       </header>
       <div className="grid items-start gap-5 lg:grid-cols-[1.1fr_0.9fr]">
         <div className="space-y-5">

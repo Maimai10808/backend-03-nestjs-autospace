@@ -49,10 +49,11 @@ function readBatch(form: FormData, prefix: string): SlotBatch {
   if (
     !/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(rate) ||
     !Number.isSafeInteger(hourlyRateCents) ||
-    hourlyRateCents < 0
+    hourlyRateCents < 0 ||
+    hourlyRateCents > 2_147_483_647
   ) {
     throw new FormInputError(
-      "Enter a non-negative hourly rate with up to two decimal places.",
+      "Enter $0 to $21,474,836.47 with up to two decimal places.",
     );
   }
 
@@ -60,7 +61,12 @@ function readBatch(form: FormData, prefix: string): SlotBatch {
     const value = text(form, `${prefix}.${name}`);
     if (!value) return undefined;
     const number = Number(value);
-    if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < 1) {
+    if (
+      !/^\d+$/.test(value) ||
+      !Number.isSafeInteger(number) ||
+      number < 1 ||
+      number > 2_147_483_647
+    ) {
       throw new FormInputError(
         "Enter dimensions as positive whole centimetres.",
       );
@@ -175,15 +181,13 @@ export async function recordVisitAction(
   action: "check-in" | "check-out",
 ): Promise<ManagerFormState> {
   const actor = await requireActor("manager");
-  let garageId: string;
   try {
-    const booking = await parking.recordVisit(actor, bookingId, action);
-    garageId = booking.garageId;
+    await parking.recordVisit(actor, bookingId, action);
   } catch (error) {
     return formError(error);
   }
   revalidatePath("/manager");
-  revalidatePath(`/manager/garages/${encodeURIComponent(garageId)}`);
+  revalidatePath("/manager/garages/[garageId]", "page");
   revalidatePath("/valet");
   revalidatePath("/bookings");
   revalidatePath(`/bookings/${encodeURIComponent(bookingId)}`);

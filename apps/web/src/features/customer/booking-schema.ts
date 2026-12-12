@@ -27,7 +27,7 @@ export const bookingSchema = z
       .string()
       .trim()
       .min(7, "Enter a phone number.")
-      .max(32, "Use 32 characters or fewer.")
+      .max(24, "Use 24 characters or fewer.")
       .refine(
         (value) =>
           /^[+\d(). -]+$/.test(value) &&

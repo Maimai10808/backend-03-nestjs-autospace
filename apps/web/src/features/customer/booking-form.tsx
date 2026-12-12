@@ -3,8 +3,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { VEHICLE_LABELS, type VehicleType } from "@autospace/types";
 import { ChevronRight } from "lucide-react";
-import { startTransition, useActionState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { useForm } from "react-hook-form";
+import { QuoteSummary } from "./presentation";
 import { startCheckoutAction } from "./actions";
 import { bookingSchema, type BookingDraft } from "./booking-schema";
 
@@ -25,6 +26,8 @@ export function BookingForm({
     startCheckoutAction.bind(null, garageId),
     {},
   );
+  const [edited, setEdited] = useState(false);
+  const preview = edited ? undefined : result.preview;
   const defaultVehicle =
     preferredVehicle && options.includes(preferredVehicle)
       ? preferredVehicle
@@ -40,6 +43,8 @@ export function BookingForm({
   function submit(input: BookingDraft) {
     const data = new FormData();
     for (const [key, value] of Object.entries(input)) data.set(key, value);
+    data.set("intent", preview ? "confirm" : "review");
+    setEdited(false);
     startTransition(() => dispatch(data));
   }
 
@@ -47,9 +52,15 @@ export function BookingForm({
     <form
       action={dispatch}
       onSubmit={handleSubmit(submit)}
+      onChange={() => setEdited(true)}
       className="grid gap-4"
       noValidate
     >
+      <input
+        type="hidden"
+        name="intent"
+        value={preview ? "confirm" : "review"}
+      />
       <fieldset className="grid min-w-0 gap-4" disabled={pending}>
         <div className="grid grid-cols-2 gap-3">
           <label className="field min-w-0">
@@ -164,6 +175,19 @@ export function BookingForm({
           </div>
         </details>
       </fieldset>
+      {preview && (
+        <section
+          aria-label="Reservation quote"
+          className="rounded-xl bg-[#f0f5e4] p-4"
+          aria-live="polite"
+        >
+          <QuoteSummary quote={preview.quote} />
+          <p className="muted mt-3 text-xs">
+            This quote does not hold a space. A rate change requires a new
+            review.
+          </p>
+        </section>
+      )}
       {result.error ? (
         <p
           role="alert"
@@ -177,7 +201,9 @@ export function BookingForm({
         className="button w-full justify-center"
         disabled={pending}
       >
-        {pending ? "Checking availability…" : "Review quote"}
+        {pending
+          ? "Checking availability…"
+          : (preview?.button ?? "Review quote")}
         <ChevronRight size={16} aria-hidden="true" />
       </button>
     </form>

@@ -48,7 +48,7 @@ export type GarageSearch = {
   bounds?: { north: number; south: number; east: number; west: number };
 };
 
-export type GarageResult = Garage & {
+export type GarageResult = Omit<Garage, "companyId" | "slots"> & {
   availability: { type: VehicleType; count: number; hourlyRateCents: number }[];
 };
 
@@ -149,6 +149,7 @@ export type GarageInput = {
 };
 
 export type ParkingErrorCode =
+  | "UNAVAILABLE"
   | "UNAUTHENTICATED"
   | "FORBIDDEN"
   | "NOT_FOUND"

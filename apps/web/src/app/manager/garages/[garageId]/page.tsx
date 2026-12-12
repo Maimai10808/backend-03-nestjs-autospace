@@ -1,25 +1,46 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ManagerBookings } from "@/features/manager/bookings";
+import { pageOffset } from "@/components/pagination";
+import {
+  MANAGER_PAGE_SIZE,
+  ManagerBookings,
+} from "@/features/manager/bookings";
 import { AddSlotsForm } from "@/features/manager/forms";
 import { Inventory } from "@/features/manager/garages";
 import styles from "@/features/manager/workbench.module.css";
 import { parking } from "@/lib/parking/adapter";
+import { ParkingError } from "@/lib/parking/errors";
 import { requireActor } from "@/lib/parking/session";
 
 export default async function ManagerGaragePage({
   params,
+  searchParams,
 }: {
+  searchParams: Promise<{ page?: string | string[] }>;
   params: Promise<{ garageId: string }>;
 }) {
   const [{ garageId }, actor] = await Promise.all([
     params,
     requireActor("manager"),
   ]);
-  const garages = await parking.listCompanyGarages(actor);
-  const garage = garages.find((item) => item.id === garageId);
+  const garage = await parking
+    .getCompanyGarage(actor, garageId)
+    .catch((error) => {
+      if (
+        error instanceof ParkingError &&
+        (error.code === "VALIDATION" || error.code === "NOT_FOUND")
+      )
+        return null;
+      throw error;
+    });
   if (!garage) notFound();
-  const bookings = await parking.listCompanyBookings(actor, garage.id);
+  const skip = pageOffset((await searchParams).page, MANAGER_PAGE_SIZE);
+  const bookings = await parking.listCompanyBookings(
+    actor,
+    garage.id,
+    skip,
+    MANAGER_PAGE_SIZE,
+  );
 
   return (
     <div className={`wrap ${styles.stack}`}>
@@ -51,7 +72,11 @@ export default async function ManagerGaragePage({
         </div>
         <AddSlotsForm garageId={garage.id} />
       </section>
-      <ManagerBookings bookings={bookings} />
+      <ManagerBookings
+        bookings={bookings}
+        skip={skip}
+        basePath={`/manager/garages/${encodeURIComponent(garage.id)}`}
+      />
     </div>
   );
 }

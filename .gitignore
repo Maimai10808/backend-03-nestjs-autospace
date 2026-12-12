@@ -7,6 +7,7 @@ playwright-report/
 test-results/
 .env*
 !apps/api/.env.example
+!apps/web/.env.example
 apps/api/dist/
 apps/api/src/generated/
 .DS_Store

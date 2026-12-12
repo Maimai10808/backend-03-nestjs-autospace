@@ -19,6 +19,7 @@ export async function verifyGarageAction(
     throw error;
   }
   revalidatePath("/admin");
+  revalidatePath(`/admin/garages/${encodeURIComponent(garageId)}`);
   revalidatePath("/manager");
   revalidatePath(`/manager/garages/${encodeURIComponent(garageId)}`);
   revalidatePath("/search");

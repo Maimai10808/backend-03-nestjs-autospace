@@ -1,3 +1,5 @@
+import { nestMode } from "@/lib/parking/mode";
+import { Credentials } from "./credentials";
 import type { Metadata } from "next";
 import {
   ArrowUpRight,
@@ -12,7 +14,7 @@ import { DEMO_ACTORS } from "@/lib/parking/seed";
 import { signInDemo } from "@/lib/parking/session-actions";
 import { roleLabel, safeReturnPath } from "@/lib/parking/session-path";
 
-export const metadata: Metadata = { title: "Demo sign in" };
+export const metadata: Metadata = { title: "Sign in" };
 
 const icons = {
   customer: CarFront,
@@ -35,9 +37,10 @@ function accountDetail(actor: Actor) {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ returnTo?: string | string[] }>;
+  searchParams: Promise<{ returnTo?: string | string[]; register?: string }>;
 }) {
-  const returnTo = safeReturnPath((await searchParams).returnTo);
+  const query = await searchParams;
+  const returnTo = safeReturnPath(query.returnTo);
   return (
     <div className="wrap login-wrap">
       <aside className="login-banner">
@@ -50,54 +53,64 @@ export default async function LoginPage({
           </p>
         </div>
       </aside>
-      <section className="login-panel" aria-labelledby="login-title">
-        <div className="page-heading">
-          <h1 id="login-title">Choose a demo account</h1>
-          <p className="muted">
-            Use separate browser sessions to follow the same reservation across
-            roles.
-          </p>
-        </div>
-        <form action={signInDemo}>
-          {returnTo && <input type="hidden" name="returnTo" value={returnTo} />}
-          <div className="role-grid">
-            {Object.entries(icons).map(([key, Icon]) => {
-              const role = key as Role;
-              return (
-                <section
-                  className="card role-card"
-                  key={role}
-                  aria-label={roleLabel[role]}
-                >
-                  <h2>
-                    <Icon aria-hidden />
-                    {roleLabel[role]}
-                  </h2>
-                  {DEMO_ACTORS.filter((actor) => actor.role === role).map(
-                    (actor) => (
-                      <button
-                        className="account-option"
-                        type="submit"
-                        key={actor.id}
-                        name="actorId"
-                        value={actor.id}
-                      >
-                        <span>
-                          {actor.name}
-                          {accountDetail(actor) && (
-                            <small>{accountDetail(actor)}</small>
-                          )}
-                        </span>
-                        <ArrowUpRight size={15} aria-hidden />
-                      </button>
-                    ),
-                  )}
-                </section>
-              );
-            })}
+      {nestMode ? (
+        <Credentials
+          key={query.register}
+          register={query.register === "1"}
+          returnTo={returnTo}
+        />
+      ) : (
+        <section className="login-panel" aria-labelledby="login-title">
+          <div className="page-heading">
+            <h1 id="login-title">Choose a demo account</h1>
+            <p className="muted">
+              Use separate browser sessions to follow the same reservation
+              across roles.
+            </p>
           </div>
-        </form>
-      </section>
+          <form action={signInDemo}>
+            {returnTo && (
+              <input type="hidden" name="returnTo" value={returnTo} />
+            )}
+            <div className="role-grid">
+              {Object.entries(icons).map(([key, Icon]) => {
+                const role = key as Role;
+                return (
+                  <section
+                    className="card role-card"
+                    key={role}
+                    aria-label={roleLabel[role]}
+                  >
+                    <h2>
+                      <Icon aria-hidden />
+                      {roleLabel[role]}
+                    </h2>
+                    {DEMO_ACTORS.filter((actor) => actor.role === role).map(
+                      (actor) => (
+                        <button
+                          className="account-option"
+                          type="submit"
+                          key={actor.id}
+                          name="actorId"
+                          value={actor.id}
+                        >
+                          <span>
+                            {actor.name}
+                            {accountDetail(actor) && (
+                              <small>{accountDetail(actor)}</small>
+                            )}
+                          </span>
+                          <ArrowUpRight size={15} aria-hidden />
+                        </button>
+                      ),
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          </form>
+        </section>
+      )}
     </div>
   );
 }

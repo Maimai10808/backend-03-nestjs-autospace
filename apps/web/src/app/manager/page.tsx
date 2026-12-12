@@ -1,13 +1,21 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { ManagerBookings } from "@/features/manager/bookings";
+import { pageOffset } from "@/components/pagination";
+import {
+  MANAGER_PAGE_SIZE,
+  ManagerBookings,
+} from "@/features/manager/bookings";
 import { CreateCompanyForm } from "@/features/manager/forms";
 import { GarageCard } from "@/features/manager/garages";
 import styles from "@/features/manager/workbench.module.css";
 import { parking } from "@/lib/parking/adapter";
 import { requireActor } from "@/lib/parking/session";
 
-export default async function ManagerPage() {
+export default async function ManagerPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string | string[] }>;
+}) {
   const actor = await requireActor("manager");
   const company = await parking.getCompany(actor);
   if (!company) {
@@ -30,9 +38,10 @@ export default async function ManagerPage() {
     );
   }
 
+  const skip = pageOffset((await searchParams).page, MANAGER_PAGE_SIZE);
   const [garages, bookings] = await Promise.all([
     parking.listCompanyGarages(actor),
-    parking.listCompanyBookings(actor),
+    parking.listCompanyBookings(actor, undefined, skip, MANAGER_PAGE_SIZE),
   ]);
   return (
     <div className={`wrap ${styles.stack}`}>
@@ -82,7 +91,7 @@ export default async function ManagerPage() {
           </div>
         )}
       </section>
-      <ManagerBookings bookings={bookings} />
+      <ManagerBookings bookings={bookings} skip={skip} basePath="/manager" />
     </div>
   );
 }

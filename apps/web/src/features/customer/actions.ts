@@ -1,5 +1,8 @@
 "use server";
 
+import { createHash, randomUUID } from "node:crypto";
+import type { Quote } from "@autospace/types";
+import { nestMode, checkoutMode } from "@/lib/parking/mode";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -9,11 +12,19 @@ import { requireActor } from "@/lib/parking/session";
 import { bookingSchema } from "./booking-schema";
 import { timeToIso } from "./search-query";
 
-export type CustomerActionState = { error?: string };
+export type CustomerActionState = {
+  error?: string;
+  preview?: {
+    quote: Quote;
+    fingerprint: string;
+    requestId: string;
+    button: string;
+  };
+};
 
 export async function startCheckoutAction(
   garageId: string,
-  _previous: CustomerActionState,
+  previous: CustomerActionState,
   form: FormData,
 ): Promise<CustomerActionState> {
   const actor = await requireActor("customer", "/garages/" + garageId);
@@ -28,19 +39,59 @@ export async function startCheckoutAction(
 
   let path: string;
   try {
-    const checkout = await parking.startCheckout(actor, {
+    const draft = {
       ...input,
       garageId,
       startsAt,
       endsAt,
       pickupLocation: input.pickupLocation || undefined,
       dropoffLocation: input.dropoffLocation || undefined,
-    });
+    };
+    const preview = previous?.preview;
+    if (nestMode) {
+      const fingerprint = createHash("sha256")
+        .update(JSON.stringify([actor.id, draft]))
+        .digest("hex");
+      if (
+        form.get("intent") !== "confirm" ||
+        !preview ||
+        !z.int().nonnegative().safeParse(preview.quote?.totalCents).success ||
+        preview.fingerprint !== fingerprint ||
+        !z.uuid().safeParse(preview.requestId).success
+      ) {
+        const quote = await parking.quote(actor, draft);
+        return {
+          preview: {
+            quote,
+            fingerprint,
+            requestId: randomUUID(),
+            button:
+              checkoutMode === "off"
+                ? "Confirm booking"
+                : "Continue to checkout",
+          },
+        };
+      }
+    }
+    const checkout = await parking.startCheckout(
+      actor,
+      draft,
+      preview
+        ? {
+            requestId: preview.requestId,
+            expectedTotalCents: preview.quote.totalCents,
+          }
+        : undefined,
+    );
     path = checkout.bookingId
       ? "/bookings/" + checkout.bookingId
       : "/checkout/" + checkout.id;
   } catch (error) {
-    if (error instanceof ParkingError) return { error: error.message };
+    if (error instanceof ParkingError)
+      return {
+        error: error.message,
+        preview: error.code === "UNAVAILABLE" ? previous.preview : undefined,
+      };
     throw error;
   }
   redirect(path);
@@ -86,7 +137,12 @@ export async function retryCheckoutAction(
   let path: string;
   try {
     const previous = await parking.getCheckout(actor, checkoutId);
-    const checkout = await parking.startCheckout(actor, previous.input);
+    if (nestMode || !previous.input.phone)
+      return { error: "Start a new reservation from the garage." };
+    const checkout = await parking.startCheckout(actor, {
+      ...previous.input,
+      phone: previous.input.phone,
+    });
     path = checkout.bookingId
       ? "/bookings/" + checkout.bookingId
       : "/checkout/" + checkout.id;

@@ -1,7 +1,11 @@
-import type { Booking, BookingStatus } from "@autospace/types";
+import { Pagination } from "@/components/pagination";
+import type { ManagerBooking, Page } from "@/lib/parking/adapter";
+import type { BookingStatus } from "@autospace/types";
 import { VEHICLE_LABELS } from "@autospace/types";
 import { VisitControl } from "./forms";
 import styles from "./workbench.module.css";
+
+export const MANAGER_PAGE_SIZE = 20;
 
 const statusLabels = {
   BOOKED: "Booked",
@@ -19,22 +23,30 @@ const dateTime = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/Los_Angeles",
 });
 
-function pendingVisit(booking: Booking) {
+function pendingVisit(booking: ManagerBooking) {
   if (
     booking.status === "VALET_PICKED_UP" ||
-    (booking.status === "BOOKED" && !booking.pickupLocation)
+    (booking.status === "BOOKED" && !booking.hasPickup)
   ) {
     return "check-in";
   }
   if (
     booking.status === "VALET_ASSIGNED_FOR_CHECK_OUT" ||
-    (booking.status === "CHECKED_IN" && !booking.dropoffLocation)
+    (booking.status === "CHECKED_IN" && !booking.hasDropoff)
   ) {
     return "check-out";
   }
 }
 
-export function ManagerBookings({ bookings }: { bookings: Booking[] }) {
+export function ManagerBookings({
+  bookings,
+  skip,
+  basePath,
+}: {
+  bookings: Page<ManagerBooking>;
+  skip: number;
+  basePath: string;
+}) {
   return (
     <section className={styles.stack} aria-labelledby="garage-bookings-heading">
       <header className={styles.sectionHeading}>
@@ -42,12 +54,18 @@ export function ManagerBookings({ bookings }: { bookings: Booking[] }) {
           <h2 id="garage-bookings-heading">Garage bookings</h2>
           <p className="muted">All times shown in San Francisco local time.</p>
         </div>
-        <span className="chip">{bookings.length} bookings</span>
+        <span className="chip">
+          {bookings.total} {bookings.total === 1 ? "booking" : "bookings"}
+        </span>
       </header>
-      {bookings.length === 0 ? (
+      {bookings.items.length === 0 ? (
         <div className={`card ${styles.empty}`}>
-          <strong>No bookings yet</strong>
-          <p>Confirmed customer bookings will appear here.</p>
+          <strong>
+            {bookings.total ? "No bookings on this page" : "No bookings yet"}
+          </strong>
+          {bookings.total === 0 && (
+            <p>Confirmed customer bookings will appear here.</p>
+          )}
         </div>
       ) : (
         <div className={`card ${styles.scroll}`}>
@@ -62,7 +80,7 @@ export function ManagerBookings({ bookings }: { bookings: Booking[] }) {
               </tr>
             </thead>
             <tbody>
-              {bookings.map((booking) => {
+              {bookings.items.map((booking) => {
                 const action = pendingVisit(booking);
                 return (
                   <tr key={booking.id}>
@@ -117,6 +135,15 @@ export function ManagerBookings({ bookings }: { bookings: Booking[] }) {
           </table>
         </div>
       )}
+      <Pagination
+        label="Booking pages"
+        skip={skip}
+        total={bookings.total}
+        take={MANAGER_PAGE_SIZE}
+        href={(offset) =>
+          `${basePath}?page=${offset / MANAGER_PAGE_SIZE + 1}#garage-bookings-heading`
+        }
+      />
     </section>
   );
 }

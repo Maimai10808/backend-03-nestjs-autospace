@@ -22,6 +22,7 @@ export async function claimTaskAction(
   }
   revalidatePath("/valet");
   revalidatePath("/manager");
+  revalidatePath("/manager/garages/[garageId]", "page");
   revalidatePath("/bookings");
   revalidatePath(`/bookings/${encodeURIComponent(bookingId)}`);
   redirect("/valet?view=mine");
@@ -46,6 +47,7 @@ export async function completeTaskAction(
   }
   revalidatePath("/valet");
   revalidatePath("/manager");
+  revalidatePath("/manager/garages/[garageId]", "page");
   revalidatePath("/bookings");
   revalidatePath(`/bookings/${encodeURIComponent(bookingId)}`);
   return {

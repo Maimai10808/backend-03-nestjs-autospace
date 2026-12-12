@@ -25,18 +25,23 @@ export default async function SearchPage({
 }: {
   searchParams: Promise<RouteQuery>;
 }) {
-  const [query, areas] = await Promise.all([
-    searchParams,
-    parking.listGarageAreas(),
-  ]);
+  const query = await searchParams;
+  let areas: string[] = [];
+  let loadError = "";
+  try {
+    areas = await parking.listGarageAreas();
+  } catch (error) {
+    if (!(error instanceof ParkingError)) throw error;
+    loadError = error.message;
+  }
   const { filters, values, error } = readSearch(query);
   const selectedAreas =
     values.zone && !areas.includes(values.zone) && !error
       ? [...areas, values.zone]
       : areas;
-  let notice = error;
+  let notice = loadError || error;
   let garages: GarageResult[] = [];
-  if (filters) {
+  if (filters && !loadError) {
     try {
       garages = await parking.searchGarages(filters);
     } catch (error) {

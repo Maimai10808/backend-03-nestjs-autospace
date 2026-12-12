@@ -8,6 +8,8 @@
 
 第四课增加车库和车位库存。经理可以为所属公司创建车库、地址和首批车位，再给已有车库追加库存。
 
+第五课增加公开车库搜索。按区域、地图范围、车型、价格和时段筛选车库，再按车型返回可用车位数和最低时价。
+
 ## 本地启动
 
 需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。以下命令均在 monorepo 根目录执行。首次创建本地环境文件时使用模板，已有文件则直接补齐第二课配置。
@@ -273,6 +275,52 @@ gql "$drew_token" "$append_slots"
 ### 事务回滚
 
 回滚验收使用一次性 PostgreSQL。临时在 `slots` 上加一条拒绝特定合法价格的 `CHECK` 约束，以便请求通过 GraphQL 校验、在写入车位时失败。两种写入失败都返回通用的 `INTERNAL_SERVER_ERROR`。失败创建前后分别核对 `garages`、`garage_addresses` 和 `slots` 的记录数，同时按请求中的车库名确认没有残留。失败追加后核对原有车位 ID 和库存一致。清理临时约束后，以相同输入重试可以成功。 [创建与追加事务](src/garages/garages.service.ts)
+
+## 第五课验收 · 车库搜索与车位可用性
+
+从第四课升级时，在仓库根目录重新生成 Prisma Client、应用第五课迁移、构建并重启 API。
+
+```sh
+pnpm --filter @autospace/api db:generate
+pnpm --filter @autospace/api db:migrate
+pnpm --filter @autospace/api build
+pnpm --filter @autospace/api start
+```
+
+另开终端，在仓库根目录向本地 Compose 演示库导入固定 ID 的搜索数据，再运行验收脚本。演示数据可以重复导入，按需和 `db:seed` 一起使用。
+
+```sh
+docker compose -f apps/api/compose.yml exec -T db \
+  psql -X -v ON_ERROR_STOP=1 -U autospace -d autospace \
+  < apps/api/scripts/search-fixtures.sql
+node apps/api/scripts/verify-search.mjs
+```
+
+脚本默认请求 `http://127.0.0.1:3118`，可用 `LESSON_API_URL` 指定其他地址。它覆盖区域与地图边界、车型、价格和库存聚合、时段相接、等价的时区偏移、非法输入，以及公开搜索与经理查询的权限边界。
+
+也可以单独发送一条搜索请求。
+
+```sh
+curl -fsS http://127.0.0.1:3118/graphql \
+  -H 'Content-Type: application/json' --data-binary @- <<'JSON'
+{
+  "query": "query ($input: GarageSearchInput!) { searchGarages(input: $input) { name availability { type count hourlyRateCents } } }",
+  "variables": {
+    "input": {
+      "zone": "Lesson 5 Harbor",
+      "type": "CAR",
+      "bounds": { "south": 37.75, "north": 37.8, "west": -122.43, "east": -122.39 },
+      "startsAt": "2030-04-08T10:00:00Z",
+      "endsAt": "2030-04-08T11:00:00Z"
+    }
+  }
+}
+JSON
+```
+
+预期 `Lesson 5 Harbor Main` 有 2 个空闲轿车位，最低 1000 美分/小时。改查 11:00–12:00 UTC 时，主车库恢复到 3 个空位，最低 700 美分/小时，附近的 Annex 也会匹配。
+
+时间必须带 `Z` 或 UTC 偏移，预约占用采用 `[startsAt, endsAt)`。搜索复用同一套条件筛选车库并统计可用车位，列表和聚合使用同一个数据库快照。本课的 `Booking` 模型记录已占用的车位和时段，下单时的车位原子分配在预约课验证。 [搜索服务](src/garage-search/garage-search.service.ts) · [演示数据](scripts/search-fixtures.sql) · [验收脚本](scripts/verify-search.mjs)
 
 ## Next.js 接入顺序
 

@@ -1,4 +1,20 @@
 import {
+  ApiTags,
+  ApiBody,
+  ApiCreatedResponse,
+  ApiConflictResponse,
+  ApiHeader,
+  ApiParam,
+  ApiOkResponse,
+  ApiUnauthorizedResponse,
+  ApiBearerAuth,
+  ApiBadRequestResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiServiceUnavailableResponse,
+} from "@nestjs/swagger";
+import { checkout, checkoutInput, failure } from "../platform/swagger";
+import {
   BadRequestException,
   Body,
   Controller,
@@ -19,6 +35,7 @@ import { createCheckoutSchema } from "../bookings/booking.input";
 import { StripeGateway } from "./stripe.gateway";
 import { StripeService } from "./stripe.service";
 
+@ApiTags("Stripe")
 @Controller("stripe")
 export class StripeController {
   constructor(
@@ -27,6 +44,18 @@ export class StripeController {
   ) {}
 
   @Post("checkouts")
+  @ApiBearerAuth()
+  @ApiBody({ schema: checkoutInput })
+  @ApiCreatedResponse({
+    schema: checkout,
+    description: "Create or reuse a customer checkout.",
+  })
+  @ApiUnauthorizedResponse({ schema: failure })
+  @ApiForbiddenResponse({ schema: failure })
+  @ApiNotFoundResponse({ schema: failure })
+  @ApiConflictResponse({ schema: failure })
+  @ApiServiceUnavailableResponse({ schema: failure })
+  @ApiBadRequestResponse({ schema: failure })
   @UseGuards(AuthGuard)
   @Roles(["customer"])
   start(@GetUser() user: CurrentUser, @Body() body: unknown) {
@@ -42,6 +71,13 @@ export class StripeController {
   }
 
   @Get("checkouts/:id")
+  @ApiBearerAuth()
+  @ApiParam({ name: "id", type: "string", format: "uuid" })
+  @ApiOkResponse({ schema: checkout })
+  @ApiUnauthorizedResponse({ schema: failure })
+  @ApiForbiddenResponse({ schema: failure })
+  @ApiNotFoundResponse({ schema: failure })
+  @ApiBadRequestResponse({ schema: failure })
   @UseGuards(AuthGuard)
   @Roles(["customer"])
   get(@GetUser() user: CurrentUser, @Param("id", ParseUUIDPipe) id: string) {
@@ -49,6 +85,10 @@ export class StripeController {
   }
 
   @Get("return")
+  @ApiOkResponse({
+    schema: { type: "object", properties: { message: { type: "string" } } },
+    description: "The return URL does not confirm payment.",
+  })
   browserReturn() {
     return {
       message: "Check your reservation status in the customer workspace.",
@@ -56,6 +96,19 @@ export class StripeController {
   }
 
   @Post("webhook")
+  @ApiHeader({ name: "Stripe-Signature", required: true })
+  @ApiBody({
+    schema: {
+      type: "object",
+      description:
+        "Signed Stripe event. Verification requires the exact raw body.",
+    },
+  })
+  @ApiOkResponse({
+    schema: { type: "object", properties: { received: { type: "boolean" } } },
+  })
+  @ApiServiceUnavailableResponse({ schema: failure })
+  @ApiBadRequestResponse({ schema: failure })
   @HttpCode(200)
   async webhook(
     @Req() request: RawBodyRequest<object>,

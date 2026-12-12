@@ -3,9 +3,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 suite="${1:-default}"
-if [[ $# -gt 1 || ( "$suite" != "default" && "$suite" != "--admin" && "$suite" != "--all" ) ]]; then
-  echo "Usage: bash scripts/verify-isolated.sh [--admin | --all]" >&2
+if [[ $# -gt 1 || ( "$suite" != "default" && "$suite" != "--admin" && "$suite" != "--queries" && "$suite" != "--all" ) ]]; then
+  echo "Usage: bash scripts/verify-isolated.sh [--admin | --queries | --all]" >&2
   exit 2
+fi
+
+postgres=(postgres:17)
+query_checks=false
+if [[ "$suite" == "--queries" || "$suite" == "--all" ]]; then
+  query_checks=true
+  postgres+=(-c shared_preload_libraries=pg_stat_statements)
 fi
 
 # 把本地演示凭据和容器名限定在本次运行，绝不复用开发库。
@@ -27,12 +34,12 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-export POSTGRES_USER=autospace POSTGRES_DB=autospace
+export NODE_ENV=test POSTGRES_USER=autospace POSTGRES_DB=autospace
 POSTGRES_PASSWORD=$(random_hex 16)
 export POSTGRES_PASSWORD
 container=$(docker run --rm -d --name "autospace-api-verify-$(random_hex 6)" \
   -e POSTGRES_USER -e POSTGRES_DB -e POSTGRES_PASSWORD \
-  -p 127.0.0.1::5432 postgres:17)
+  -p 127.0.0.1::5432 "${postgres[@]}")
 host=$(docker port "$container" 5432/tcp)
 [[ "$host" =~ ^127\.0\.0\.1:[0-9]+$ ]]
 export DATABASE_URL="postgresql://autospace:$POSTGRES_PASSWORD@$host/autospace"
@@ -48,6 +55,9 @@ for _ in {1..60}; do
   sleep 0.5
 done
 docker exec "$container" pg_isready -h 127.0.0.1 -U autospace -d autospace
+if $query_checks; then
+  docker exec "$container" psql -Xq -v ON_ERROR_STOP=1 -U autospace -d autospace -c 'CREATE EXTENSION pg_stat_statements;'
+fi
 pnpm db:generate
 pnpm build
 pnpm db:migrate
@@ -75,19 +85,31 @@ verify_mode() {
   stop_server
 }
 
-mock_checks=(scripts/verify-admin.mjs)
-off_checks=(scripts/verify-admin.mjs scripts/verify-admin-db.mjs)
+mock_checks=()
+off_checks=()
+if $query_checks; then
+  mock_checks+=(scripts/check-operations.mjs scripts/verify-queries.mjs)
+  off_checks+=(scripts/check-operations.mjs scripts/verify-queries.mjs)
+fi
+if [[ "$suite" != "--queries" ]]; then
+  mock_checks+=(scripts/verify-admin.mjs)
+  off_checks+=(scripts/verify-admin.mjs scripts/verify-admin-db.mjs)
+  echo "Rollback checks deliberately trigger PostgreSQL constraint errors (23514)."
+fi
 if [[ "$suite" == "--all" ]]; then
   docker exec -i "$container" psql -Xq -v ON_ERROR_STOP=1 -U autospace -d autospace < scripts/search-fixtures.sql
   mock_checks+=(scripts/verify-stripe.mjs)
   off_checks+=(scripts/verify-search.mjs scripts/verify-booking.mjs)
 fi
-if [[ "$suite" != "--admin" ]]; then
+if [[ "$suite" == "default" || "$suite" == "--all" ]]; then
   mock_checks+=(scripts/verify-visit.mjs scripts/verify-valet.mjs)
   off_checks+=(scripts/verify-visit-db.mjs scripts/verify-valet-db.mjs)
 fi
 
-echo "Rollback checks deliberately trigger PostgreSQL constraint errors (23514)."
 verify_mode mock "${mock_checks[@]}"
 verify_mode off "${off_checks[@]}"
-echo "PASS lesson 10 — all checks completed"
+if $query_checks; then
+  echo "PASS lesson 11 — all checks completed"
+else
+  echo "PASS lesson 10 — all checks completed"
+fi

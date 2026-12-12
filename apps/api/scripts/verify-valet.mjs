@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import Stripe from "stripe";
+import { notifyCheckout } from "./mock-checkout.mjs";
 import { api, setGarageVerified } from "./review-garage.mjs";
 
 const env = process.env;
@@ -113,36 +113,6 @@ async function checkout(hoursFromNow, locations, expectedCents) {
   return session;
 }
 
-async function notify(c, paid = true) {
-  const event = {
-    id: "evt_" + randomUUID(),
-    object: "event",
-    livemode: false,
-    type: paid ? "checkout.session.completed" : "checkout.session.expired",
-    data: {
-      object: {
-        id: c.sessionId,
-        object: "checkout.session",
-        mode: "payment",
-        livemode: false,
-        status: paid ? "complete" : "expired",
-        payment_status: paid ? "paid" : "unpaid",
-        amount_total: c.totalCents,
-        currency: "usd",
-        client_reference_id: c.id,
-        metadata: { checkoutId: c.id },
-      },
-    },
-  };
-  const signature = Stripe.webhooks.generateTestHeaderString({
-    payload: JSON.stringify(event),
-    secret: env.STRIPE_WEBHOOK_SECRET,
-  });
-  await post("/stripe/webhook", event, null, {
-    headers: { "Stripe-Signature": signature },
-  });
-}
-
 const fields =
   "bookingId leg status assignedToMe garageName scheduledAt location bookingStatus";
 const list = async (token, id) =>
@@ -195,7 +165,7 @@ async function progress(id, statuses) {
 }
 
 const expired = await checkout(2, { pickupLocation }, 1900);
-await notify(expired, false);
+await notifyCheckout(expired, false);
 assert.deepEqual(await list(jules, expired.bookingId), []);
 denied(await claim(jules, expired.bookingId, "PICKUP"), "CONFLICT");
 
@@ -205,7 +175,7 @@ assert.deepEqual(await list(jules, id), []);
 denied(await claim(jules, id, "PICKUP"), "CONFLICT");
 // 在已预留的订单付款前下架，验证双程代泊仍可履约。
 await setGarageVerified(garage.id, false);
-await notify(both);
+await notifyCheckout(both);
 await progress(id, ["BOOKED"]);
 console.log(
   "PASS valet fees, checkout retries, changed location conflict, pending and expired tasks",
@@ -282,7 +252,7 @@ denied(await codeFor(owner, id, "RETURN"), "CONFLICT");
 denied(await complete(dropoff, id, "RETURN", "123456"), "CONFLICT");
 ok(await visit(id, "CHECK_OUT"));
 await handoff(dropoff, pickup, "RETURN", "VALET_RETURNED");
-await notify(both);
+await notifyCheckout(both);
 const stages = [
   "BOOKED",
   "VALET_ASSIGNED_FOR_CHECK_IN",
@@ -316,7 +286,7 @@ for (const leg of ["PICKUP", "RETURN"]) {
     inbound ? { pickupLocation } : { dropoffLocation },
     1900,
   );
-  await notify(c);
+  await notifyCheckout(c);
   const bookingId = c.bookingId;
   denied(
     await claim(jules, bookingId, inbound ? "RETURN" : "PICKUP"),
@@ -346,7 +316,7 @@ const selfDrive = await checkout(
   1200,
 );
 const selfDriveId = selfDrive.bookingId;
-await notify(selfDrive);
+await notifyCheckout(selfDrive);
 for (const leg of ["PICKUP", "RETURN"]) {
   denied(await claim(jules, selfDriveId, leg), "NOT_FOUND");
 }

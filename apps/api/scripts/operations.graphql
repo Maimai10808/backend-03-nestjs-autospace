@@ -1,0 +1,73 @@
+fragment BookingListFields on BookingCard {
+  id
+  garageId
+  garageName
+  type
+  vehiclePlate
+  startsAt
+  endsAt
+  status
+  hourlyRateCents
+  totalCents
+  hasPickup
+  hasDropoff
+}
+query Mine($skip: Int! = 0, $take: Int! = 20) {
+  myBookings(skip: $skip, take: $take) {
+    total
+    items {
+      ...BookingListFields
+      timeline {
+        step
+        status
+        occurredAt
+      }
+    }
+  }
+}
+query Orders($garageId: ID, $skip: Int! = 0, $take: Int! = 20) {
+  companyBookings(garageId: $garageId, skip: $skip, take: $take) {
+    total
+    items {
+      ...BookingListFields
+      customerName
+      timeline {
+        id
+        step
+        status
+        occurredAt
+        actorName
+      }
+    }
+  }
+}
+query Areas {
+  garageAreas
+}
+query Detail($id: ID!, $start: String!, $end: String!) {
+  publicGarage(id: $id, startsAt: $start, endsAt: $end) {
+    id
+    name
+    address
+    description
+    zone
+    latitude
+    longitude
+    supportedTypes
+    availability {
+      type
+      count
+      hourlyRateCents
+    }
+  }
+}
+query Quote($input: QuoteInput!) {
+  quoteBooking(input: $input) {
+    hourlyRateCents
+    parkingCents
+    pickupCents
+    dropoffCents
+    totalCents
+    currency
+  }
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import Stripe from "stripe";
+import { notifyCheckout } from "./mock-checkout.mjs";
 import { api, setGarageVerified } from "./review-garage.mjs";
 
 const env = process.env;
@@ -79,34 +79,6 @@ async function checkout() {
   return value;
 }
 
-async function notify(c, paid) {
-  const event = {
-    id: "evt_" + randomUUID(),
-    object: "event",
-    livemode: false,
-    type: paid ? "checkout.session.completed" : "checkout.session.expired",
-    data: {
-      object: {
-        id: c.sessionId,
-        object: "checkout.session",
-        mode: "payment",
-        livemode: false,
-        status: paid ? "complete" : "expired",
-        payment_status: paid ? "paid" : "unpaid",
-        amount_total: c.totalCents,
-        currency: "usd",
-        client_reference_id: c.id,
-        metadata: { checkoutId: c.id },
-      },
-    },
-  };
-  const signature = Stripe.webhooks.generateTestHeaderString({
-    payload: JSON.stringify(event),
-    secret: env.STRIPE_WEBHOOK_SECRET,
-  });
-  await post("/stripe/webhook", event, null, { "Stripe-Signature": signature });
-}
-
 async function progress(id, status, expected) {
   const { bookingProgress: view } = await gql(
     customer,
@@ -148,7 +120,7 @@ async function doubleSubmit(id, action, status) {
 const expired = await checkout();
 assert.equal(outcome(await visit(expired.bookingId, "CHECK_IN")), "CONFLICT");
 await progress(expired.bookingId, "PENDING_PAYMENT", []);
-await notify(expired, false);
+await notifyCheckout(expired, false);
 assert.equal(outcome(await visit(expired.bookingId, "CHECK_IN")), "CONFLICT");
 await progress(expired.bookingId, "EXPIRED", []);
 console.log("PASS pending and expired reservations cannot check in");
@@ -160,7 +132,7 @@ const events = [
   [2, "CHECKED_IN", "Aria Patel"],
   [3, "CHECKED_OUT", "Aria Patel"],
 ];
-await notify(c, true);
+await notifyCheckout(c, true);
 const confirmed = await progress(id, "BOOKED", events.slice(0, 1));
 assert.equal(outcome(await visit(id, "CHECK_OUT")), "CONFLICT");
 assert.deepEqual(await progress(id, "BOOKED", events.slice(0, 1)), confirmed);
@@ -175,7 +147,7 @@ await doubleSubmit(id, "CHECK_OUT", "CHECKED_OUT");
 const view = await progress(id, "CHECKED_OUT", events);
 assert.deepEqual(view.timeline.slice(0, 2), inside.timeline);
 // 同一 Session 的另一条成功通知不能把状态改回 BOOKED。
-await notify(c, true);
+await notifyCheckout(c, true);
 assert.deepEqual(await progress(id, "CHECKED_OUT", events), view);
 console.log(view.id, view.status);
 console.table(view.timeline);

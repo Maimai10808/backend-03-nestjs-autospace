@@ -1,0 +1,24 @@
+# Only source, workspace manifests and build inputs belong in the build context.
+**
+!Dockerfile
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!packages/types/package.json
+!packages/types/src/**
+!apps/api/package.json
+!apps/api/tsconfig.json
+!apps/api/prisma.config.ts
+!apps/api/prisma/**
+!apps/api/src/**
+!apps/web/package.json
+!apps/web/tsconfig.json
+!apps/web/next.config.ts
+!apps/web/public/**
+!apps/web/src/**
+apps/api/src/generated/**
+**/.env*
+**/*.pem
+**/*.key
+**/.DS_Store
+!deploy/grants.sql

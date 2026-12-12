@@ -1,0 +1,123 @@
+name: autospace-deploy
+
+x-app-database: &app-database
+  DATABASE_URL: postgresql://autospace_app:${APP_PASSWORD:?set APP_PASSWORD}@db:5432/autospace
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: autospace
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?set MIGRATOR_PASSWORD}
+      APP_PASSWORD: ${APP_PASSWORD:?set APP_PASSWORD}
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./deploy/init-db.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "postgres",
+          "-d",
+          "autospace",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    image: ${COMPOSE_PROJECT_NAME}-migrate:${RELEASE_TAG:-local}
+    build:
+      context: .
+      target: migrate
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://autospace_migrator:${MIGRATOR_PASSWORD:?set MIGRATOR_PASSWORD}@db:5432/autospace
+    restart: "no"
+
+  api:
+    image: ${COMPOSE_PROJECT_NAME}-api:${RELEASE_TAG:-local}
+    build:
+      context: .
+      target: api
+    init: true
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-3118}:3118"
+    environment:
+      <<: *app-database
+      HOST: 0.0.0.0
+      PORT: "3118"
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?set AUTH_JWT_SECRET}
+      VALET_CODE_SECRET: ${VALET_CODE_SECRET:?set VALET_CODE_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      STRIPE_MODE: ${STRIPE_MODE:-off}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_SUCCESS_URL: ${STRIPE_SUCCESS_URL:-}
+      STRIPE_CANCEL_URL: ${STRIPE_CANCEL_URL:-}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3118/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 4s
+      start_period: 20s
+      retries: 8
+
+  web:
+    image: ${COMPOSE_PROJECT_NAME}-web:${RELEASE_TAG:-local}
+    build:
+      context: .
+      target: web
+    init: true
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-3208}:3208"
+    environment:
+      PARKING_MODE: nest
+      AUTOSPACE_API_URL: http://api:3118
+      AUTOSPACE_CHECKOUT_MODE: ${STRIPE_MODE:-off}
+      AUTOSPACE_COOKIE_SECURE: ${AUTOSPACE_COOKIE_SECURE:-true}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3208/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 8
+
+  seed:
+    image: ${COMPOSE_PROJECT_NAME}-api:${RELEASE_TAG:-local}
+    profiles: ["demo"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["node", "dist/seed.js"]
+    environment:
+      <<: *app-database
+      AUTH_SEED_PASSWORD: ${AUTH_SEED_PASSWORD:-}
+    restart: "no"
+
+volumes:
+  data:

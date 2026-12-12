@@ -1,0 +1,28 @@
+import { z } from "zod";
+import { VehicleType } from "../generated/prisma/client";
+import { parkingTimestamp, validParkingWindow } from "../parking/availability";
+
+export const createBookingSchema = z
+  .strictObject({
+    garageId: z.uuid(),
+    type: z.enum(VehicleType),
+    startsAt: parkingTimestamp.pipe(
+      z.date().refine((startsAt) => startsAt.getTime() > Date.now(), {
+        message: "Choose a start time in the future.",
+      }),
+    ),
+    endsAt: parkingTimestamp,
+    vehiclePlate: z.string().trim().min(1).max(16),
+    phone: z
+      .string()
+      .trim()
+      .min(7)
+      .max(24)
+      .regex(/^\+?[\d() .-]*\d[\d() .-]*$/),
+  })
+  .refine(validParkingWindow, {
+    path: ["endsAt"],
+    message: "Choose an end time after the start time.",
+  });
+
+export type BookingDraft = z.infer<typeof createBookingSchema>;

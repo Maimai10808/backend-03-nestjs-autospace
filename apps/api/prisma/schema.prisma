@@ -32,6 +32,7 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   membership CompanyMembership?
+  bookings   Booking[]
 
   @@map("users")
 }
@@ -106,12 +107,36 @@ model Slot {
 }
 
 model Booking {
-  id       String   @id @default(uuid()) @db.Uuid
-  slotId   String   @map("slot_id") @db.Uuid
-  slot     Slot     @relation(fields: [slotId], references: [id], onDelete: Restrict)
-  startsAt DateTime @map("starts_at") @db.Timestamptz(3)
-  endsAt   DateTime @map("ends_at") @db.Timestamptz(3)
+  id              String                 @id @default(uuid()) @db.Uuid
+  slotId          String                 @map("slot_id") @db.Uuid
+  slot            Slot                   @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  startsAt        DateTime               @map("starts_at") @db.Timestamptz(3)
+  endsAt          DateTime               @map("ends_at") @db.Timestamptz(3)
+  customerId      String?                @map("customer_id") @db.Uuid
+  customer        User?                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  vehiclePlate    String?                @map("vehicle_plate") @db.VarChar(16)
+  phone           String?                @db.VarChar(24)
+  hourlyRateCents Int?                   @map("hourly_rate_cents")
+  totalCents      Int?                   @map("total_cents")
+  status          BookingStatus          @default(BOOKED)
+  timeline        BookingTimelineEvent[]
 
   @@index([slotId, startsAt])
+  @@index([customerId])
   @@map("bookings")
+}
+
+enum BookingStatus {
+  BOOKED
+}
+
+model BookingTimelineEvent {
+  id         String        @id @default(uuid()) @db.Uuid
+  bookingId  String        @map("booking_id") @db.Uuid
+  booking    Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  status     BookingStatus
+  occurredAt DateTime      @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([bookingId])
+  @@map("booking_timeline_events")
 }

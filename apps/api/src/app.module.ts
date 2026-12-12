@@ -3,6 +3,7 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { GraphQLModule } from "@nestjs/graphql";
 import { AuthModule } from "./auth/auth.module";
+import { BookingsModule } from "./bookings/bookings.module";
 import { CompaniesModule } from "./companies/companies.module";
 import { ApiInfoResolver } from "./api-info.resolver";
 import { GarageSearchModule } from "./garage-search/garage-search.module";
@@ -54,6 +55,7 @@ function validateEnv(env: Record<string, unknown>) {
     CompaniesModule,
     GaragesModule,
     GarageSearchModule,
+    BookingsModule,
     GraphQLModule.forRoot<ApolloDriverConfig>({
       driver: ApolloDriver,
       path: "/graphql",

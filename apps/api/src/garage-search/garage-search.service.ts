@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "../generated/prisma/client";
+import { withoutOverlappingBookings } from "../parking/availability";
 import { PrismaService } from "../prisma/prisma.service";
 import type { GarageSearchCriteria } from "./garage-search.input";
 import type {
@@ -23,12 +24,7 @@ export class GarageSearchService {
       type: type ?? undefined,
       hourlyRateCents:
         maxHourlyRateCents == null ? undefined : { lte: maxHourlyRateCents },
-      bookings: {
-        none: {
-          startsAt: { lt: endsAt },
-          endsAt: { gt: startsAt },
-        },
-      },
+      bookings: withoutOverlappingBookings({ startsAt, endsAt }),
     };
 
     return this.prisma.$transaction(

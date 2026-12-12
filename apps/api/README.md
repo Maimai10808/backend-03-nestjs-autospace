@@ -10,6 +10,8 @@
 
 第五课增加公开车库搜索。按区域、地图范围、车型、价格和时段筛选车库，再按车型返回可用车位数和最低时价。
 
+第六课增加顾客预约。API 选位并计算价格，PostgreSQL 阻止同一车位的预约时段重叠。
+
 ## 本地启动
 
 需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。以下命令均在 monorepo 根目录执行。首次创建本地环境文件时使用模板，已有文件则直接补齐第二课配置。
@@ -321,6 +323,37 @@ JSON
 预期 `Lesson 5 Harbor Main` 有 2 个空闲轿车位，最低 1000 美分/小时。改查 11:00–12:00 UTC 时，主车库恢复到 3 个空位，最低 700 美分/小时，附近的 Annex 也会匹配。
 
 时间必须带 `Z` 或 UTC 偏移，预约占用采用 `[startsAt, endsAt)`。搜索复用同一套条件筛选车库并统计可用车位，列表和聚合使用同一个数据库快照。本课的 `Booking` 模型记录已占用的车位和时段，下单时的车位原子分配在预约课验证。 [搜索服务](src/garage-search/garage-search.service.ts) · [演示数据](scripts/search-fixtures.sql) · [验收脚本](scripts/verify-search.mjs)
+
+## 第六课验收 · 创建预约与防止重复预订
+
+从第五课升级时，先应用预约迁移，再生成 Prisma Client、构建和启动 API。命令在仓库根目录执行。
+
+```sh
+pnpm --filter @autospace/api db:migrate
+pnpm --filter @autospace/api db:generate
+pnpm --filter @autospace/api build
+pnpm --filter @autospace/api db:seed
+pnpm --filter @autospace/api start
+```
+
+迁移使用 PostgreSQL `btree_gist` 扩展。第五课中符合区间规则的预约记录会保留并继续占用车位。已有同一车位的重叠预约会使迁移失败，该次迁移中的 SQL 会回滚。 [预约迁移](prisma/migrations/20261212020000_booking_reservations/migration.sql)
+
+顾客登录后可带 Bearer Token 调用 `createBooking(input: CreateBookingInput!)`。输入包含 `garageId`、`type`、`startsAt`、`endsAt`、`vehiclePlate` 和 `phone`。时间必须在未来且带时区，结束必须晚于开始。后端从 JWT 读取顾客身份，选出符合条件的最低价车位，并用成交时价和停车时长计算总价，向上取整到美分。第六课保存预约和首条 `BOOKED` 时间线，支付接入属于后续课程。 [预约 Resolver](src/bookings/bookings.resolver.ts) · [选位与计价](src/bookings/bookings.service.ts)
+
+保留 API 进程，另开终端运行验收脚本。脚本默认请求 `http://127.0.0.1:3118`，可设置 `LESSON_API_URL`。它会在演示库创建测试账号、车库、车位和预约。
+
+```sh
+node --env-file=apps/api/.env apps/api/scripts/verify-booking.mjs
+```
+
+只在可丢弃的 Compose 演示库中运行数据库级验收。该模式会临时添加并发测试触发器和时间线故障约束，验收后清理测试对象。
+
+```sh
+LESSON_DB_CONTAINER=$(docker compose -f apps/api/compose.yml ps -q db) \
+  node --env-file=apps/api/.env apps/api/scripts/verify-booking.mjs
+```
+
+只有一个车位时，两个顾客争抢重叠时段只会成功一次，另一个请求返回 `CONFLICT`。有备用车位时，数据库级验收会让两个请求都尝试低价车位，再确认其中一个重选备用车位。首条时间线写入失败时，预约也会回滚。 [预约验收脚本](scripts/verify-booking.mjs)
 
 ## Next.js 接入顺序
 

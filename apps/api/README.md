@@ -14,6 +14,8 @@
 
 第七课增加 Stripe Checkout。先为顾客保留车位，收到已验签的支付成功事件后确认原预约，收到未支付的过期事件后释放车位。
 
+第八课增加车辆入场、出场和预约时间线。经理办理本公司车库的预约，顾客可以查看自己的预约进度。
+
 ## 本地启动
 
 需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。以下命令均在 monorepo 根目录执行。首次创建本地环境文件时使用模板，已有文件则直接补齐第二课配置。
@@ -438,6 +440,61 @@ curl -fsS "$api/stripe/checkouts" -H "Authorization: Bearer $customer_token" \
 curl -fsS "$api/stripe/checkouts/$checkout_id" -H "Authorization: Bearer $customer_token"
 ```
 
+## 第八课验收 · 预约状态流转与时间线
+
+### 一次性验收
+
+启动 Docker 后，从仓库根目录执行。需要 Bash 和 curl，无需配置 `.env` 或 Stripe 账号。
+
+```sh
+pnpm install --frozen-lockfile
+bash apps/api/scripts/verify-isolated.sh
+```
+
+[隔离脚本](scripts/verify-isolated.sh) 使用独立的 PostgreSQL 17 容器、随机本机端口和临时凭据。完成迁移、编译和种子初始化后，脚本分两轮启动 API，结束后停止测试 API 并移除容器。
+
+1. [支付与入出场](scripts/verify-visit.mjs) 使用 `mock`。脚本注册顾客、登录 Aria、创建车库并发送本地签名的模拟 Stripe 事件。顾客最终应读到三条有序记录，出场后再收到同一 Session 的成功通知也不会退回 `BOOKED`。
+2. [数据库验收](scripts/verify-visit-db.mjs) 使用 `off` 直接预约。脚本检查跨公司隔离和角色权限，再让两个请求同时等待同一笔预约的行锁。入场、出场各应成功一次，另一次返回 `CONFLICT`，每步只多一条记录。脚本还会分别强制入场、出场事件插入失败，确认状态和历史一起回滚，解除故障后可重试。两次故障注入可能产生预期的数据库错误日志，请以各项 `PASS` 和脚本退出码 0 为准。
+
+### 在本地演示库查看时间线
+
+从第七课升级时，先停止旧 API。默认 `off` 沿用第六课直接预约。若要复跑支付流程，先按第七课设置 `mock` 和独立的本地签名密钥。按照[本地启动](#本地启动)重新生成 Prisma Client、迁移、构建并启动 API。仅在 `mock` 模式下另开终端执行以下命令，脚本会在演示库保留测试数据。
+
+```sh
+node --env-file=apps/api/.env apps/api/scripts/verify-visit.mjs
+```
+
+手动操作使用 `POST http://127.0.0.1:3118/graphql` 和第二课的 Bearer Token。准备一笔 Aria 所属车库的 `BOOKED` 预约，取第六课 `createBooking.id` 或第七课 Checkout 响应中的 `bookingId`。复用第三课的 `api`、`login_demo` 和 `gql`，用原顾客的 `customer_token` 查看结果。
+
+```sh
+aria_token=$(login_demo aria@autospace.test)
+booking_id='替换为已确认的预约 UUID'
+
+for action in CHECK_IN CHECK_OUT; do
+  gql "$aria_token" "$(node -p 'JSON.stringify({
+    query:"mutation ($id: ID!, $action: VisitAction!) { recordVisit(bookingId: $id, action: $action) { id status } }",
+    variables:{id:process.argv[1],action:process.argv[2]}
+  })' "$booking_id" "$action")"
+done
+
+gql "$customer_token" "$(node -p 'JSON.stringify({
+  query:"query ($id: ID!) { bookingProgress(bookingId: $id) { id status timeline { id step status occurredAt actorName } } }",
+  variables:{id:process.argv[1]}
+})' "$booking_id")"
+```
+
+| step | 状态 | 触发条件 | actorName |
+| --- | --- | --- | --- |
+| 1 | `BOOKED` | 直接预约或支付确认 | `null` |
+| 2 | `CHECKED_IN` | 经理执行 `CHECK_IN` | Aria Patel |
+| 3 | `CHECKED_OUT` | 经理执行 `CHECK_OUT` | Aria Patel |
+
+只有车库所属公司的经理可以写入。该公司经理和预约顾客本人可读。GraphQL 通过 `errors[].extensions.code` 返回错误码。未登录为 `UNAUTHENTICATED`，角色不符为 `FORBIDDEN`，经理跨公司操作、顾客读取他人预约或预约不存在为 `NOT_FOUND`。待支付、已过期、跳步、重复或逆向操作均为 `CONFLICT`。
+
+[访问入口](src/bookings/visits.resolver.ts) 从登录身份取得操作者。[业务服务](src/bookings/visits.service.ts) 按公司归属、旧状态和前一步记录执行条件更新，在同一事务内追加事件，查询时用同一快照读取状态和时间线。[迁移](prisma/migrations/20261212040000_booking_visits/migration.sql) 将已有确认记录设为第 1 步，限制每笔预约每步唯一，并校验步骤、状态与操作者的组合。
+
+本课仅覆盖自驾三步流程。待支付或已过期的预约可以没有时间线。经理办理入场、出场时不校验当前时间。提前出场仍保留原预约区间，搜索和分配都继续按原时段计算占用。
+
 ## Next.js 接入顺序
 
 当前前端使用可写的本地 Mock。后续从 Web 的 [ParkingAdapter](../web/src/lib/parking/adapter.ts) 和 [共享类型](../../packages/types/src/index.ts) 对接 NestJS。
@@ -445,5 +502,5 @@ curl -fsS "$api/stripe/checkouts/$checkout_id" -H "Authorization: Bearer $custom
 1. 先实现真实会话和公司成员权限，服务端从会话解析操作者。
 2. 接入公司、车库、车位和可用量查询。保持车库、车型和时段的页面输入契约。
 3. 接入 Checkout，保留每次结账的 `requestId`。跳转回来后用原顾客身份查询预约状态，等待 Webhook 确认。
-4. 接入入场、出场、代客任务、时间线和车库核验。状态变化和事件记录使用同一事务。
+4. 经理端通过 `recordVisit` 办理入场和出场，顾客端通过 `bookingProgress` 读取时间线。代客任务和车库核验待后续接入。
 5. 按模块增加 HTTP Adapter，并用真实后端重复 [浏览器验收](../../README.md#浏览器验收)。

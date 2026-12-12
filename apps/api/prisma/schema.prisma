@@ -34,6 +34,7 @@ model User {
   membership       CompanyMembership?
   bookings         Booking[]
   paymentCheckouts PaymentCheckout[]
+  visitEvents      BookingTimelineEvent[]
 
   @@map("users")
 }
@@ -132,6 +133,8 @@ enum BookingStatus {
   BOOKED
   PENDING_PAYMENT
   EXPIRED
+  CHECKED_IN
+  CHECKED_OUT
 }
 
 model BookingTimelineEvent {
@@ -141,7 +144,11 @@ model BookingTimelineEvent {
   status     BookingStatus
   occurredAt DateTime      @default(now()) @map("occurred_at") @db.Timestamptz(3)
 
-  @@index([bookingId])
+  step    Int     @default(1)
+  actorId String? @map("actor_id") @db.Uuid
+  actor   User?   @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, step])
   @@map("booking_timeline_events")
 }
 

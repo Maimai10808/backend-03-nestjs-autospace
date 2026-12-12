@@ -22,6 +22,8 @@
 
 第十一课增加顾客预约和经理订单分页、公开车库详情、区域列表与预约报价。订单列表批量读取时间线和代泊信息，报价与下单共享选位和计价规则。
 
+第十二、十三课为 API 增加工程配置和生产构建，接通 Next.js 四种角色，补充单笔收据和成交前价格校验。详见[学习指南](../../docs/learning-guide.md)和[接口契约与权限](../../docs/api-contract.md)。
+
 ## 本地启动
 
 需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。以下命令均在 monorepo 根目录执行。首次创建本地环境文件时使用模板，已有文件则按模板补齐缺少的配置。
@@ -652,13 +654,28 @@ gql "$(login_demo aria@autospace.test)" "$orders"
 
 [车库详情](src/garage-search/garage-search.service.ts) 按 ID 读取，不受搜索列表上限影响。[报价](src/bookings/bookings.service.ts) 只读取当前可用的最低价车位，不预留库存。正式下单会重新选位并执行相同的[计价规则](src/bookings/booking-pricing.ts)。支付模式开启时还要满足 45 分钟支付窗口和 50–99,999,999 美分的金额限制。
 
-## Next.js 接入顺序
+## 第十二课验收 · 运行环境与 HTTP
 
-当前前端使用可写的本地 Mock。后续从 Web 的 [ParkingAdapter](../web/src/lib/parking/adapter.ts) 和 [共享类型](../../packages/types/src/index.ts) 对接 NestJS。
+默认以开发模式监听回环地址。启动时验证数据库 URL、监听参数、JWT 和交接码密钥、CORS 与支付配置。配置示例见 [.env.example](.env.example)。浏览器由 Next.js 服务端转发业务请求，无需设置跨域白名单。开发环境可打开 [Swagger](http://127.0.0.1:3118/docs)。生产配置、迁移账号、备份与恢复见[部署手册](../../docs/deployment.md)。
 
-1. 先实现真实会话和公司成员权限，服务端从会话解析操作者。
-2. 用 `garageAreas`、`searchGarages` 和带时段的 `publicGarage` 接入区域、搜索和详情。管理员用 `adminGarages` 分页、`adminGarage` 查看详情、`setGarageVerified` 上下架。审核后刷新列表和公开搜索。
-3. 用 `quoteBooking` 展示报价，结账时以 Checkout 返回的金额为准。保留每次结账的 `requestId`。跳转回来后用原顾客身份查询预约状态，等待 Webhook 确认。
-4. 将 `myBookings`、`companyBookings` 的分页对象接入顾客和经理列表，保留总数。经理通过 `recordVisit` 办理入场和出场，顾客通过 `bookingProgress` 读取单笔时间线。
-5. 代泊员端对接 `valetTasks`、`claimValetTask` 和 `completeValetTask`，将 Web 的 `pickup` / `return` 映射为 GraphQL 的 `PICKUP` / `RETURN`。顾客端按程读取 `handoffCode`，领取冲突时重新拉取任务列表。
-6. 按模块增加 HTTP Adapter，并用真实后端重复 [浏览器验收](../../README.md#浏览器验收)。第 4 步改为先确认顾客搜不到新车库，再验证 Mina 上架后可见、下架后隐藏且无法新订。
+```sh
+# 以下 curl 命令要求本地 API 在运行
+curl -i http://127.0.0.1:3118/auth/me
+curl -fsS http://127.0.0.1:3118/docs-json | node -pe 'Object.keys(JSON.parse(require("node:fs").readFileSync(0,"utf8")).paths)'
+
+# 以下命令使用独立容器，不需要开发库
+bash apps/api/scripts/verify-isolated.sh --platform
+```
+
+无凭据的请求应得到 401。将响应头 `X-Request-Id` 与响应体、JSON 日志中的 `requestId` 对照。隔离测试还检查超大请求体、GraphQL 错误、日志脱敏、生产内省开关和 CORS 预检。
+
+## 第十三课验收 · Next.js 与业务回归
+
+在仓库根目录启动 `pnpm dev:nest`，浏览器进入 [登录页](http://127.0.0.1:3208/login)。页面通过 [HTTP 客户端](../web/src/lib/parking/http.ts) 调用 REST 和 GraphQL。[顾客适配器](../web/src/lib/parking/nest-customer.ts) 读取 `myBooking(id)` 以恢复本人收据，提交前将 `expectedTotalCents` 与事务内重算的总额比对。[运营适配器](../web/src/lib/parking/nest-operations.ts) 处理经理、代泊和审核请求。
+
+```sh
+pnpm verify:api
+pnpm verify:web
+```
+
+依次运行。API 套件包含故意违反约束的回滚实验，预期日志可能出现 `INTERNAL_SERVER_ERROR`。以脚本断言和退出码判断结果。Web 套件需要 Chrome，覆盖签名模拟支付与直接预约两条路径。两者都不调用真实 Stripe。完整验收范围、账号和局限见[学习指南](../../docs/learning-guide.md)。

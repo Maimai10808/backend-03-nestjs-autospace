@@ -29,6 +29,12 @@ export class CreateBookingInput {
 
   @Field(() => String)
   phone!: string;
+
+  @Field(() => String, { nullable: true })
+  pickupLocation?: string | null;
+
+  @Field(() => String, { nullable: true })
+  dropoffLocation?: string | null;
 }
 
 @ObjectType("Booking")

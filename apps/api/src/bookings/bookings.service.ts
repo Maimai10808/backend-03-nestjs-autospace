@@ -14,10 +14,16 @@ import type { BookingView } from "./booking.model";
 const allocationAttempts = 3;
 const millisecondsPerHour = 3_600_000n;
 const maxTotalCents = 2_147_483_647n;
+const valetFeePerLegCents = 700n;
 
-function priceInCents(hourlyRateCents: number, durationMs: number): number {
+function priceInCents(
+  hourlyRateCents: number,
+  durationMs: number,
+  legs: number,
+): number {
   const numerator = BigInt(hourlyRateCents) * BigInt(durationMs);
-  const total = (numerator + millisecondsPerHour - 1n) / millisecondsPerHour;
+  const parking = (numerator + millisecondsPerHour - 1n) / millisecondsPerHour;
+  const total = parking + valetFeePerLegCents * BigInt(legs);
   if (total > maxTotalCents) {
     throw new BadRequestException("Choose a shorter parking time.");
   }
@@ -56,6 +62,13 @@ export class BookingsService {
   ): Promise<T> {
     const { garageId, type, startsAt, endsAt, vehiclePlate, phone } = input;
 
+    const tasks: Pick<Prisma.ValetTaskCreateManyInput, "leg" | "location">[] =
+      [];
+    if (input.pickupLocation)
+      tasks.push({ leg: "PICKUP", location: input.pickupLocation });
+    if (input.dropoffLocation)
+      tasks.push({ leg: "RETURN", location: input.dropoffLocation });
+
     for (let attempt = 0; attempt < allocationAttempts; attempt += 1) {
       const booking = await this.prisma.$transaction(
         async (tx) => {
@@ -75,6 +88,7 @@ export class BookingsService {
           const totalCents = priceInCents(
             hourlyRateCents,
             endsAt.getTime() - startsAt.getTime(),
+            tasks.length,
           );
           const [created] = await tx.$queryRaw<{ id: string }[]>`
             INSERT INTO "bookings" (
@@ -89,6 +103,13 @@ export class BookingsService {
             RETURNING "id"
           `;
           if (!created) return null;
+
+          // 与车位分配、Checkout 或 BOOKED 事件同一事务。未付款的任务暂不可领。
+          if (tasks.length) {
+            await tx.valetTask.createMany({
+              data: tasks.map((task) => ({ ...task, bookingId: created.id })),
+            });
+          }
 
           return afterAllocation(tx, {
             id: created.id,

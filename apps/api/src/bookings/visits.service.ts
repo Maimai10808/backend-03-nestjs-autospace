@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -7,24 +6,13 @@ import {
 import type { CurrentUser } from "../auth/current-user.model";
 import type { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { advance, companyBookings } from "./booking-flow";
 import { BookingProgress, VisitAction } from "./visit.model";
-
-const rules = {
-  CHECK_IN: { from: "BOOKED", to: "CHECKED_IN", step: 2 },
-  CHECK_OUT: { from: "CHECKED_IN", to: "CHECKED_OUT", step: 3 },
-} as const;
 
 function scope(user: CurrentUser, id: string): Prisma.BookingWhereInput {
   if (user.role === "customer") return { id, customerId: user.id };
   if (user.role !== "manager") throw new ForbiddenException();
-  return {
-    id,
-    // 第五课用于搜索的占位记录没有顾客，不能当作真实预约办理入场。
-    customerId: { not: null },
-    slot: {
-      garage: { company: { memberships: { some: { userId: user.id } } } },
-    },
-  };
+  return { id, ...companyBookings(user.id) };
 }
 
 @Injectable()
@@ -40,39 +28,11 @@ export class VisitsService {
 
   record(user: CurrentUser, id: string, action: VisitAction) {
     if (user.role !== "manager") throw new ForbiddenException();
-    const where = scope(user, id);
-    const rule = rules[action];
-
+    const next = action === VisitAction.CHECK_IN ? "CHECKED_IN" : "CHECKED_OUT";
     return this.prisma.$transaction(
       async (tx) => {
-        // 让数据库在写入时同时判断归属、旧状态和前一步记录。
-        const { count } = await tx.booking.updateMany({
-          where: {
-            ...where,
-            status: rule.from,
-            timeline: { some: { step: rule.step - 1, status: rule.from } },
-          },
-          data: { status: rule.to },
-        });
-
-        if (count === 0) {
-          const visible = await tx.booking.findFirst({
-            where,
-            select: { id: true },
-          });
-          if (!visible) throw new NotFoundException("Booking not found.");
-          throw new ConflictException("Invalid booking transition.");
-        }
-
-        await tx.bookingTimelineEvent.create({
-          data: {
-            bookingId: id,
-            status: rule.to,
-            step: rule.step,
-            actorId: user.id,
-          },
-        });
-        return this.read(tx, where);
+        await advance(tx, user.id, id, next);
+        return this.read(tx, scope(user, id));
       },
       { isolationLevel: "ReadCommitted" },
     );

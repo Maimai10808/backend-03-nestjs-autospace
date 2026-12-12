@@ -8,6 +8,7 @@ const accounts = [
   { email: "drew@autospace.test", name: "Drew Wilson", role: "manager" },
   { email: "nina@autospace.test", name: "Nina Park", role: "manager" },
   { email: "jules@autospace.test", name: "Jules Rivera", role: "valet" },
+  { email: "jamie@autospace.test", name: "Jamie Torres", role: "valet" },
   { email: "sam@autospace.test", name: "Sam Reed", role: "valet" },
   { email: "mina@autospace.test", name: "Mina Ito", role: "admin" },
 ] as const;
@@ -16,7 +17,11 @@ const companyFixtures = [
   {
     id: "b0c05856-09cc-4cef-9c16-b0631a2d8724",
     name: "Harbor Parking Co.",
-    emails: ["aria@autospace.test", "jules@autospace.test"],
+    emails: [
+      "aria@autospace.test",
+      "jules@autospace.test",
+      "jamie@autospace.test",
+    ],
   },
   {
     id: "6314f71a-f203-4632-988e-f6ee967190e8",

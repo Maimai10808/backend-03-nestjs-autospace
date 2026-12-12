@@ -41,6 +41,17 @@ function validateEnv(env: Record<string, unknown>) {
     throw new Error("AUTH_JWT_SECRET must contain at least 32 bytes.");
   }
 
+  const codeSecret = env.VALET_CODE_SECRET;
+  if (
+    typeof codeSecret !== "string" ||
+    Buffer.byteLength(codeSecret.trim()) < 32 ||
+    codeSecret.trim() === jwtSecret.trim()
+  ) {
+    throw new Error(
+      "Set an independent VALET_CODE_SECRET of at least 32 bytes.",
+    );
+  }
+
   return {
     ...env,
     PORT: port,

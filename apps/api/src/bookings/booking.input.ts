@@ -2,7 +2,16 @@ import { z } from "zod";
 import { VehicleType } from "../generated/prisma/client";
 import { parkingTimestamp, validParkingWindow } from "../parking/availability";
 
+const location = z
+  .string()
+  .trim()
+  .max(160)
+  .nullish()
+  .transform((value) => value || undefined);
+
 const bookingFields = {
+  pickupLocation: location,
+  dropoffLocation: location,
   garageId: z.uuid(),
   type: z.enum(VehicleType),
   startsAt: parkingTimestamp.pipe(

@@ -24,16 +24,17 @@ trap 'exit 143' TERM
 export POSTGRES_USER=autospace POSTGRES_DB=autospace
 POSTGRES_PASSWORD=$(random_hex 16)
 export POSTGRES_PASSWORD
-container=$(docker run --rm -d --name "autospace-l8-verify-$(random_hex 6)" \
+container=$(docker run --rm -d --name "autospace-api-verify-$(random_hex 6)" \
   -e POSTGRES_USER -e POSTGRES_DB -e POSTGRES_PASSWORD \
   -p 127.0.0.1::5432 postgres:17)
 host=$(docker port "$container" 5432/tcp)
 [[ "$host" =~ ^127\.0\.0\.1:[0-9]+$ ]]
 export DATABASE_URL="postgresql://autospace:$POSTGRES_PASSWORD@$host/autospace"
 unset POSTGRES_PASSWORD
-export LESSON8_POSTGRES_CONTAINER="$container" LESSON_DB_CONTAINER="$container"
+export AUTOSPACE_TEST_CONTAINER="$container" LESSON_DB_CONTAINER="$container"
 export LESSON_DB_USER=autospace LESSON_DB_NAME=autospace
 export AUTH_JWT_SECRET="$(random_hex 32)" AUTH_SEED_PASSWORD="$(random_hex 20)"
+export VALET_CODE_SECRET="$(random_hex 32)"
 export STRIPE_SECRET_KEY="" STRIPE_WEBHOOK_SECRET="whsec_$(random_hex 32)"
 
 for _ in {1..60}; do
@@ -62,9 +63,11 @@ verify_mode() {
   kill -0 "$server"
   curl -fsS "$LESSON_API_URL/health/ready" >/dev/null
   echo "Testing STRIPE_MODE=$STRIPE_MODE"
-  node "$2"
+  shift
+  for script in "$@"; do node "$script"; done
   stop_server
 }
-verify_mode mock scripts/verify-visit.mjs
-echo "Two expected error logs follow from forcing timeline insert failures."
-verify_mode off scripts/verify-visit-db.mjs
+verify_mode mock scripts/verify-visit.mjs scripts/verify-valet.mjs
+echo "Expect seven deliberate constraint errors (23514) when checking task and timeline rollback."
+verify_mode off scripts/verify-visit-db.mjs scripts/verify-valet-db.mjs
+echo "PASS lesson 9 — all checks completed"

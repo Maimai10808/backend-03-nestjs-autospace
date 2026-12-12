@@ -16,15 +16,17 @@
 
 第八课增加车辆入场、出场和预约时间线。经理办理本公司车库的预约，顾客可以查看自己的预约进度。
 
+第九课增加代客泊车。顾客预约时可以选取车、还车或双程服务。同公司的代泊员按程领单，领取人用顾客提供的交接码完成该程。
+
 ## 本地启动
 
-需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。以下命令均在 monorepo 根目录执行。首次创建本地环境文件时使用模板，已有文件则直接补齐第二课配置。
+需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。以下命令均在 monorepo 根目录执行。首次创建本地环境文件时使用模板，已有文件则按模板补齐缺少的配置。
 
 ```sh
 test -e apps/api/.env || cp apps/api/.env.example apps/api/.env
 ```
 
-在 `apps/api/.env` 设置 `AUTH_JWT_SECRET` 和 `AUTH_SEED_PASSWORD`。JWT 签名密钥至少 32 字节，可用 `openssl rand -hex 32` 生成。种子账号共用本地演示密码，密码至少 12 个字符，最多 72 个 UTF-8 字节。
+在 `apps/api/.env` 设置 `AUTH_JWT_SECRET`、`VALET_CODE_SECRET` 和 `AUTH_SEED_PASSWORD`。JWT 签名密钥和交接码密钥必须不同，各至少 32 字节，可分别运行 `openssl rand -hex 32` 生成。种子账号共用本地演示密码，密码至少 12 个字符，最多 72 个 UTF-8 字节。
 
 API 依赖通过根目录的 `pnpm-lock.yaml` 安装。先生成 Prisma Client、应用迁移和构建 API，再运行种子脚本与启动命令。
 
@@ -127,6 +129,7 @@ curl -si "$api/auth/me"
 | --- | --- | --- | --- |
 | Aria Patel | `aria@autospace.test` | `manager` | Harbor Parking Co. |
 | Jules Rivera | `jules@autospace.test` | `valet` | Harbor Parking Co. |
+| Jamie Torres | `jamie@autospace.test` | `valet` | Harbor Parking Co. |
 | Drew Wilson | `drew@autospace.test` | `manager` | Civic Garage Group |
 | Sam Reed | `sam@autospace.test` | `valet` | Civic Garage Group |
 | Nina Park | `nina@autospace.test` | `manager` | 暂无归属 |
@@ -451,7 +454,7 @@ pnpm install --frozen-lockfile
 bash apps/api/scripts/verify-isolated.sh
 ```
 
-[隔离脚本](scripts/verify-isolated.sh) 使用独立的 PostgreSQL 17 容器、随机本机端口和临时凭据。完成迁移、编译和种子初始化后，脚本分两轮启动 API，结束后停止测试 API 并移除容器。
+[隔离脚本](scripts/verify-isolated.sh) 使用独立的 PostgreSQL 17 容器、随机本机端口和临时凭据。完成迁移、编译和种子初始化后，脚本分两轮启动 API，同时验证第八课的自驾和第九课的代泊，结束后停止测试 API 并移除容器。
 
 1. [支付与入出场](scripts/verify-visit.mjs) 使用 `mock`。脚本注册顾客、登录 Aria、创建车库并发送本地签名的模拟 Stripe 事件。顾客最终应读到三条有序记录，出场后再收到同一 Session 的成功通知也不会退回 `BOOKED`。
 2. [数据库验收](scripts/verify-visit-db.mjs) 使用 `off` 直接预约。脚本检查跨公司隔离和角色权限，再让两个请求同时等待同一笔预约的行锁。入场、出场各应成功一次，另一次返回 `CONFLICT`，每步只多一条记录。脚本还会分别强制入场、出场事件插入失败，确认状态和历史一起回滚，解除故障后可重试。两次故障注入可能产生预期的数据库错误日志，请以各项 `PASS` 和脚本退出码 0 为准。
@@ -464,7 +467,7 @@ bash apps/api/scripts/verify-isolated.sh
 node --env-file=apps/api/.env apps/api/scripts/verify-visit.mjs
 ```
 
-手动操作使用 `POST http://127.0.0.1:3118/graphql` 和第二课的 Bearer Token。准备一笔 Aria 所属车库的 `BOOKED` 预约，取第六课 `createBooking.id` 或第七课 Checkout 响应中的 `bookingId`。复用第三课的 `api`、`login_demo` 和 `gql`，用原顾客的 `customer_token` 查看结果。
+手动操作使用 `POST http://127.0.0.1:3118/graphql` 和第二课的 Bearer Token。准备一笔 Aria 所属车库的 `BOOKED` 自驾预约，取第六课 `createBooking.id` 或第七课 Checkout 响应中的 `bookingId`。复用第三课的 `api`、`login_demo` 和 `gql`，用原顾客的 `customer_token` 查看结果。
 
 ```sh
 aria_token=$(login_demo aria@autospace.test)
@@ -489,11 +492,70 @@ gql "$customer_token" "$(node -p 'JSON.stringify({
 | 2 | `CHECKED_IN` | 经理执行 `CHECK_IN` | Aria Patel |
 | 3 | `CHECKED_OUT` | 经理执行 `CHECK_OUT` | Aria Patel |
 
-只有车库所属公司的经理可以写入。该公司经理和预约顾客本人可读。GraphQL 通过 `errors[].extensions.code` 返回错误码。未登录为 `UNAUTHENTICATED`，角色不符为 `FORBIDDEN`，经理跨公司操作、顾客读取他人预约或预约不存在为 `NOT_FOUND`。待支付、已过期、跳步、重复或逆向操作均为 `CONFLICT`。
+只有车库所属公司的经理可以调用 `recordVisit`。该公司经理和预约顾客本人可读时间线。GraphQL 通过 `errors[].extensions.code` 返回错误码。未登录为 `UNAUTHENTICATED`，角色不符为 `FORBIDDEN`，经理跨公司操作、顾客读取他人预约或预约不存在为 `NOT_FOUND`。待支付、已过期、跳步、重复或逆向操作均为 `CONFLICT`。
 
-[访问入口](src/bookings/visits.resolver.ts) 从登录身份取得操作者。[业务服务](src/bookings/visits.service.ts) 按公司归属、旧状态和前一步记录执行条件更新，在同一事务内追加事件，查询时用同一快照读取状态和时间线。[迁移](prisma/migrations/20261212040000_booking_visits/migration.sql) 将已有确认记录设为第 1 步，限制每笔预约每步唯一，并校验步骤、状态与操作者的组合。
+[访问入口](src/bookings/visits.resolver.ts) 从登录身份取得操作者。[业务服务](src/bookings/visits.service.ts) 通过[共享流转规则](src/bookings/booking-flow.ts) 核对历史步骤，按公司归属和旧状态执行条件更新，在同一事务内追加事件，查询时用同一快照读取状态和时间线。[迁移](prisma/migrations/20261212040000_booking_visits/migration.sql) 将已有确认记录设为第 1 步，限制每笔预约每步唯一，并校验步骤、状态与操作者的组合。
 
 本课仅覆盖自驾三步流程。待支付或已过期的预约可以没有时间线。经理办理入场、出场时不校验当前时间。提前出场仍保留原预约区间，搜索和分配都继续按原时段计算占用。
+
+## 第九课验收 · 代客泊车与任务分配
+
+### 一次性验收
+
+启动 Docker 后在仓库根目录执行。脚本自动生成临时密钥，无需修改开发库或配置 Stripe 账号。
+
+```sh
+pnpm install --frozen-lockfile
+bash apps/api/scripts/verify-isolated.sh
+```
+
+- [业务验收](scripts/verify-valet.mjs) 在 `mock` 模式验证计价、Checkout 重试、签名回调和单程、双程交接。待支付或已过期的任务不可领取。复用同一 `requestId` 改动取车或还车地点会得到 HTTP `409`。
+- [并发与回滚验收](scripts/verify-valet-db.mjs) 在 `off` 模式用 PostgreSQL 行锁让两个请求同时等待。Jules 和 Jamie 抢同一程时仅一人成功，领取人重复确认也仅成功一次。每轮另一请求得到 `CONFLICT`，数据库只多一条事件。
+- 合计会触发七次预期的 `23514` 约束错误，包括第八课两次入出场、一次创建还车任务和四次代泊时间线故障。脚本会核对失败前后的数据并重试。以最后的 `PASS lesson 9 — all checks completed` 和退出码 0 为准。
+
+### 在本地演示库走完双程代泊
+
+从第八课升级时先停止旧 API，保留原有数据库地址和密码，新增独立的 `VALET_CODE_SECRET`。按[本地启动](#本地启动)重新生成 Prisma Client、应用[代泊迁移](prisma/migrations/20261212050000_valet_tasks/migration.sql)、构建并运行 `db:seed` 补齐 Jamie，再启动服务。已有自驾预约继续走三步流程。
+
+在默认的 `STRIPE_MODE=off` 下，顾客用 `createBooking` 直接预约。若要验证支付，在第七课 `mock` 模式启动 API 后另开终端，运行以下命令，测试数据会保留在演示库中。
+
+```sh
+node --env-file=apps/api/.env apps/api/scripts/verify-valet.mjs
+```
+
+手动实验可选用第四课 Aria 创建的空闲车库。给第六课的预约输入或第七课的 Checkout 请求增加 `pickupLocation: "Ferry Building"` 和 `dropoffLocation: "Union Square"`，记下预约 UUID。两个地点都可省略，去掉首尾空白后最多 160 个字符，空白视为未选。[预约服务](src/bookings/bookings.service.ts) 按非空地点各收 700 美分，与预约同一事务创建对应的 `ValetTask`。自驾、单程、双程分别产生 3、5、7 条完整时间线记录。
+
+等状态到达 `BOOKED`，使用对应账号的 Bearer Token 向 `POST http://127.0.0.1:3118/graphql` 发送下列操作。所有写入用同一个 `bookingId`，领取人取自登录身份。代泊员可以先查 `{ valetTasks { bookingId leg location status bookingStatus assignedToMe } }`，只会看到同公司可领取的任务和本人已领、已完成的任务。
+
+| 步骤 | 账号与操作 | 预约状态 |
+| --- | --- | --- |
+| 1 | 顾客直接预约或支付确认 | `BOOKED` |
+| 2 | Jules 调用 `claimValetTask`，传 `leg: PICKUP` | `VALET_ASSIGNED_FOR_CHECK_IN` |
+| 3 | 顾客查询取车码，Jules 调用 `completeValetTask` 确认取车 | `VALET_PICKED_UP` |
+| 4 | Aria 调用 `recordVisit`，传 `action: CHECK_IN` | `CHECKED_IN` |
+| 5 | Jamie 调用 `claimValetTask`，传 `leg: RETURN` | `VALET_ASSIGNED_FOR_CHECK_OUT` |
+| 6 | Aria 调用 `recordVisit`，传 `action: CHECK_OUT` | `CHECKED_OUT` |
+| 7 | 顾客查询还车码，Jamie 调用 `completeValetTask` 确认还车 | `VALET_RETURNED` |
+
+下列操作每次选一个发送。`id` 为预约 UUID，`leg` 依次取 `PICKUP` 和 `RETURN`。只有顾客本人可在交接阶段取得该程六位码，领取者将其作为字符串传入 `code`。最后用第八课的 `bookingProgress` 核对顺序和操作者。
+
+```graphql
+mutation Claim($id: ID!, $leg: ValetLeg!) {
+  claimValetTask(bookingId: $id, leg: $leg) { status bookingStatus assignedToMe }
+}
+
+query Code($id: ID!, $leg: ValetLeg!) {
+  handoffCode(bookingId: $id, leg: $leg)
+}
+
+mutation Complete($id: ID!, $leg: ValetLeg!, $code: String!) {
+  completeValetTask(bookingId: $id, leg: $leg, code: $code) { status bookingStatus }
+}
+```
+
+Sam 跨公司抢单或代泊员领取不存在的任务得到 `NOT_FOUND`，非领取者确认或交接码错误得到 `FORBIDDEN`，提前还车、重复领取和重复完成得到 `CONFLICT`。[代泊服务](src/bookings/valet.service.ts) 在领取时要求 `valetId` 为空，完成时要求领取人匹配且 `completedAt` 为空。仅更新一行才推进预约并写入时间线，任一步失败整笔事务回滚。
+
+交接码按预约、行程和领取人派生，随业务阶段失效。上线前还需考虑独立过期时间、错误尝试限流、未领任务的位置脱敏、人员排班和改派。当前每种状态只能记录一次，支持改派前需调整事件唯一性。
 
 ## Next.js 接入顺序
 
@@ -502,5 +564,6 @@ gql "$customer_token" "$(node -p 'JSON.stringify({
 1. 先实现真实会话和公司成员权限，服务端从会话解析操作者。
 2. 接入公司、车库、车位和可用量查询。保持车库、车型和时段的页面输入契约。
 3. 接入 Checkout，保留每次结账的 `requestId`。跳转回来后用原顾客身份查询预约状态，等待 Webhook 确认。
-4. 经理端通过 `recordVisit` 办理入场和出场，顾客端通过 `bookingProgress` 读取时间线。代客任务和车库核验待后续接入。
-5. 按模块增加 HTTP Adapter，并用真实后端重复 [浏览器验收](../../README.md#浏览器验收)。
+4. 经理端通过 `recordVisit` 办理入场和出场，顾客端通过 `bookingProgress` 读取时间线。
+5. 代泊员端对接 `valetTasks`、`claimValetTask` 和 `completeValetTask`，将 Web 的 `pickup` / `return` 映射为 GraphQL 的 `PICKUP` / `RETURN`。顾客端按程读取 `handoffCode`，领取冲突时重新拉取任务列表。
+6. 按模块增加 HTTP Adapter，并用真实后端重复 [浏览器验收](../../README.md#浏览器验收)。车库核验待后续接入。

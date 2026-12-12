@@ -7,9 +7,14 @@
   },
   "scripts": {
     "dev": "pnpm --filter @autospace/web dev",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,cjs,css,json,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,cjs,css,json,yml,yaml}\"",
     "lint": "pnpm --filter @autospace/web lint",
     "typecheck": "pnpm --filter @autospace/web typecheck",
     "build": "pnpm --filter @autospace/web build",
     "start": "pnpm --filter @autospace/web start"
+  },
+  "devDependencies": {
+    "prettier": "3.9.6"
   }
 }

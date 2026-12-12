@@ -6,6 +6,8 @@
 
 第三课增加公司和成员关系。经理创建公司时自动绑定自己的账号，查询公司与成员时按当前账号的归属过滤。
 
+第四课增加车库和车位库存。经理可以为所属公司创建车库、地址和首批车位，再给已有车库追加库存。
+
 ## 本地启动
 
 需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。以下命令均在 monorepo 根目录执行。首次创建本地环境文件时使用模板，已有文件则直接补齐第二课配置。
@@ -206,6 +208,71 @@ docker compose -f apps/api/compose.yml exec -T db \
 ```
 
 在只有种子数据的新库上，预期结果为 `3|5|0`，即三家公司、五条成员关系和零家无成员公司。已经有归属的经理再次创建公司，也会收到 `CONFLICT`。
+
+## 第四课验收 · 车库与车位库存
+
+在仓库根目录执行本地启动步骤。已启动前一课的环境时，先生成 Prisma Client、应用新增迁移、重新构建并重启 API。现有公司和成员关系继续使用第三课的数据。
+
+```sh
+pnpm --filter @autospace/api db:generate
+pnpm --filter @autospace/api db:migrate
+pnpm --filter @autospace/api build
+pnpm --filter @autospace/api start
+```
+
+| GraphQL 操作 | 行为 |
+| --- | --- |
+| `createGarage(input: CreateGarageInput!)` | 从登录经理的成员关系取得公司 ID，把车库、地址和首批车位写入同一个事务。 |
+| `addSlots(garageId: ID!, batch: SlotBatchInput!)` | 在事务内按车库 ID 和经理的公司归属查找，再批量插入车位，返回最新车库和库存。 |
+| `myGarages` | 列出本公司的车库。暂无公司归属的经理得到空列表。 |
+| `myGarage(id: ID!)` | 查询本公司的车库详情。跨公司或不存在的 ID 返回 `null`。 |
+
+每批接受 1–100 个车位，创建车库需要 1–20 批。价格用整数美分，长宽高用整数厘米。新车库默认 `verified: false`。错误码取自 `errors[].extensions.code`。 [输入校验](src/garages/garage.input.ts) · [Resolver](src/garages/garages.resolver.ts) · [事务与公司范围](src/garages/garages.service.ts) · [数据库迁移](prisma/migrations/20261212000000_garage_inventory/migration.sql)
+
+### 创建、追加与公司隔离
+
+在另一个终端，从仓库根目录执行第三课「公司归属与角色权限」代码块里的 `api`、`login_demo` 和 `gql` 定义，并重新获取 Aria 和 Drew 的登录令牌。
+
+```sh
+aria_token=$(login_demo aria@autospace.test)
+drew_token=$(login_demo drew@autospace.test)
+
+created_garage=$(gql "$aria_token" '{
+  "query":"mutation ($input: CreateGarageInput!) { createGarage(input: $input) { id companyId name address zone slots { id type hourlyRateCents } } }",
+  "variables":{"input":{
+    "name":"Harbor Annex","address":"100 Harbor Street","zone":"Harbor",
+    "latitude":37.77,"longitude":-122.41,
+    "slots":[
+      {"type":"CAR","count":2,"hourlyRateCents":875},
+      {"type":"BICYCLE","count":1,"hourlyRateCents":125}
+    ]
+  }}
+}')
+printf '%s\n' "$created_garage"
+garage_id=$(printf '%s' "$created_garage" |
+  node -p 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).data.createGarage.id')
+
+append_slots=$(node -p 'JSON.stringify({
+  query:"mutation ($id: ID!, $batch: SlotBatchInput!) { addSlots(garageId: $id, batch: $batch) { id slots { id type } } }",
+  variables:{id:process.argv[1],batch:{type:"BIKE",count:3,hourlyRateCents:240}}
+})' "$garage_id")
+garage_by_id=$(node -p 'JSON.stringify({
+  query:"query ($id: ID!) { myGarage(id: $id) { id name address slots { id type } } }",
+  variables:{id:process.argv[1]}
+})' "$garage_id")
+
+gql "$aria_token" "$append_slots"
+gql "$aria_token" "$garage_by_id"
+gql "$aria_token" '{"query":"{ myGarages { id name } }"}'
+gql "$drew_token" "$garage_by_id"
+gql "$drew_token" "$append_slots"
+```
+
+首次创建应返回地址和 3 个车位。Aria 追加后应得到 6 个车位，原有 3 个车位的 ID 继续存在。Drew 查询 Aria 的车库得到 `data.myGarage: null`，追加返回 `NOT_FOUND`。将追加输入的 `count` 改成 `0` 可复测 `BAD_REQUEST`。用 Jules 或 Mina 的令牌发送同一写请求可复测 `FORBIDDEN`。暂无归属的 Nina 调用 `createGarage` 也会得到 `FORBIDDEN`。
+
+### 事务回滚
+
+回滚验收使用一次性 PostgreSQL。临时在 `slots` 上加一条拒绝特定合法价格的 `CHECK` 约束，以便请求通过 GraphQL 校验、在写入车位时失败。两种写入失败都返回通用的 `INTERNAL_SERVER_ERROR`。失败创建前后分别核对 `garages`、`garage_addresses` 和 `slots` 的记录数，同时按请求中的车库名确认没有残留。失败追加后核对原有车位 ID 和库存一致。清理临时约束后，以相同输入重试可以成功。 [创建与追加事务](src/garages/garages.service.ts)
 
 ## Next.js 接入顺序
 

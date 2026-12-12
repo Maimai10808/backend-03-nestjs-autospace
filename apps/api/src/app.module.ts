@@ -5,6 +5,7 @@ import { GraphQLModule } from "@nestjs/graphql";
 import { AuthModule } from "./auth/auth.module";
 import { CompaniesModule } from "./companies/companies.module";
 import { ApiInfoResolver } from "./api-info.resolver";
+import { GaragesModule } from "./garages/garages.module";
 import { HealthController } from "./health.controller";
 import { PrismaModule } from "./prisma/prisma.module";
 
@@ -50,6 +51,7 @@ function validateEnv(env: Record<string, unknown>) {
     PrismaModule,
     AuthModule,
     CompaniesModule,
+    GaragesModule,
     GraphQLModule.forRoot<ApolloDriverConfig>({
       driver: ApolloDriver,
       path: "/graphql",
@@ -57,10 +59,21 @@ function validateEnv(env: Record<string, unknown>) {
       playground: false,
       includeStacktraceInErrorResponses: false,
       context: ({ req }: { req: unknown }) => ({ req }),
-      formatError: (error) =>
-        error.extensions?.status === 409
-          ? { ...error, extensions: { ...error.extensions, code: "CONFLICT" } }
-          : error,
+      formatError: (error) => {
+        const status = error.extensions?.status;
+        if (status === 404 || status === 409) {
+          const code = status === 404 ? "NOT_FOUND" : "CONFLICT";
+          return { ...error, extensions: { ...error.extensions, code } };
+        }
+        if (error.extensions?.code === "INTERNAL_SERVER_ERROR") {
+          return {
+            ...error,
+            message: "Internal server error.",
+            extensions: { code: "INTERNAL_SERVER_ERROR" },
+          };
+        }
+        return error;
+      },
     }),
   ],
   controllers: [HealthController],

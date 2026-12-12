@@ -41,6 +41,7 @@ model Company {
   name        String              @db.VarChar(75)
   createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   memberships CompanyMembership[]
+  garages     Garage[]
 
   @@map("companies")
 }
@@ -53,4 +54,51 @@ model CompanyMembership {
 
   @@index([companyId])
   @@map("company_memberships")
+}
+
+enum VehicleType {
+  CAR
+  HEAVY
+  BIKE
+  BICYCLE
+}
+
+model Garage {
+  id          String         @id @default(uuid()) @db.Uuid
+  companyId   String         @map("company_id") @db.Uuid
+  company     Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name        String         @db.VarChar(75)
+  description String         @default("") @db.VarChar(400)
+  verified    Boolean        @default(false)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  address     GarageAddress?
+  slots       Slot[]
+
+  @@index([companyId])
+  @@map("garages")
+}
+
+model GarageAddress {
+  garageId  String @id @map("garage_id") @db.Uuid
+  garage    Garage @relation(fields: [garageId], references: [id], onDelete: Cascade)
+  address   String @db.VarChar(160)
+  zone      String @db.VarChar(60)
+  latitude  Float
+  longitude Float
+
+  @@map("garage_addresses")
+}
+
+model Slot {
+  id              String      @id @default(uuid()) @db.Uuid
+  garageId        String      @map("garage_id") @db.Uuid
+  garage          Garage      @relation(fields: [garageId], references: [id], onDelete: Cascade)
+  type            VehicleType
+  hourlyRateCents Int         @map("hourly_rate_cents")
+  lengthCm        Int?        @map("length_cm")
+  widthCm         Int?        @map("width_cm")
+  heightCm        Int?        @map("height_cm")
+
+  @@index([garageId])
+  @@map("slots")
 }

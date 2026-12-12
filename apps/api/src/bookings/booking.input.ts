@@ -2,27 +2,38 @@ import { z } from "zod";
 import { VehicleType } from "../generated/prisma/client";
 import { parkingTimestamp, validParkingWindow } from "../parking/availability";
 
+const bookingFields = {
+  garageId: z.uuid(),
+  type: z.enum(VehicleType),
+  startsAt: parkingTimestamp.pipe(
+    z.date().refine((startsAt) => startsAt.getTime() > Date.now(), {
+      message: "Choose a start time in the future.",
+    }),
+  ),
+  endsAt: parkingTimestamp,
+  vehiclePlate: z.string().trim().min(1).max(16),
+  phone: z
+    .string()
+    .trim()
+    .min(7)
+    .max(24)
+    .regex(/^\+?[\d() .-]*\d[\d() .-]*$/),
+};
+
+const parkingWindowError = {
+  path: ["endsAt"],
+  message: "Choose an end time after the start time.",
+};
+
 export const createBookingSchema = z
+  .strictObject(bookingFields)
+  .refine(validParkingWindow, parkingWindowError);
+export const createCheckoutSchema = z
   .strictObject({
-    garageId: z.uuid(),
-    type: z.enum(VehicleType),
-    startsAt: parkingTimestamp.pipe(
-      z.date().refine((startsAt) => startsAt.getTime() > Date.now(), {
-        message: "Choose a start time in the future.",
-      }),
-    ),
-    endsAt: parkingTimestamp,
-    vehiclePlate: z.string().trim().min(1).max(16),
-    phone: z
-      .string()
-      .trim()
-      .min(7)
-      .max(24)
-      .regex(/^\+?[\d() .-]*\d[\d() .-]*$/),
+    ...bookingFields,
+    requestId: z.uuid(),
+    startsAt: parkingTimestamp,
   })
-  .refine(validParkingWindow, {
-    path: ["endsAt"],
-    message: "Choose an end time after the start time.",
-  });
+  .refine(validParkingWindow, parkingWindowError);
 
 export type BookingDraft = z.infer<typeof createBookingSchema>;

@@ -25,6 +25,7 @@
     "graphql": "16.15.0",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
+    "stripe": "23.2.0",
     "zod": "4.4.3"
   },
   "devDependencies": {

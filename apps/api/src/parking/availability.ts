@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BookingStatus } from "../generated/prisma/client";
 import type { Prisma } from "../generated/prisma/client";
 
 type ParkingWindow = { startsAt: Date; endsAt: Date };
@@ -26,6 +27,7 @@ export function withoutOverlappingBookings({
 }: ParkingWindow): Prisma.BookingListRelationFilter {
   return {
     none: {
+      status: { not: BookingStatus.EXPIRED },
       startsAt: { lt: endsAt },
       endsAt: { gt: startsAt },
     },

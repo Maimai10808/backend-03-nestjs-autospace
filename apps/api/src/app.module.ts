@@ -10,6 +10,8 @@ import { GarageSearchModule } from "./garage-search/garage-search.module";
 import { GaragesModule } from "./garages/garages.module";
 import { HealthController } from "./health.controller";
 import { PrismaModule } from "./prisma/prisma.module";
+import { StripeModule } from "./stripe/stripe.module";
+import { stripeEnv } from "./stripe/stripe.config";
 
 function validateEnv(env: Record<string, unknown>) {
   const port = Number(env.PORT ?? 3118);
@@ -44,6 +46,7 @@ function validateEnv(env: Record<string, unknown>) {
     PORT: port,
     DATABASE_URL: databaseUrl,
     AUTH_JWT_SECRET: jwtSecret,
+    ...stripeEnv(env, port),
   };
 }
 
@@ -56,6 +59,7 @@ function validateEnv(env: Record<string, unknown>) {
     GaragesModule,
     GarageSearchModule,
     BookingsModule,
+    StripeModule,
     GraphQLModule.forRoot<ApolloDriverConfig>({
       driver: ApolloDriver,
       path: "/graphql",

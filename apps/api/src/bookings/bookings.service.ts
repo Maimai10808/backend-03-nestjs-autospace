@@ -32,6 +32,28 @@ export class BookingsService {
     customerId: string,
     input: BookingDraft,
   ): Promise<BookingView> {
+    return this.allocate(
+      customerId,
+      input,
+      BookingStatus.BOOKED,
+      async (tx, booking) => {
+        await tx.bookingTimelineEvent.create({
+          data: { bookingId: booking.id, status: BookingStatus.BOOKED },
+        });
+        return booking;
+      },
+    );
+  }
+
+  async allocate<T>(
+    customerId: string,
+    input: BookingDraft,
+    status: "BOOKED" | "PENDING_PAYMENT",
+    afterAllocation: (
+      tx: Prisma.TransactionClient,
+      booking: BookingView,
+    ) => Promise<T>,
+  ): Promise<T> {
     const { garageId, type, startsAt, endsAt, vehiclePlate, phone } = input;
 
     for (let attempt = 0; attempt < allocationAttempts; attempt += 1) {
@@ -57,21 +79,18 @@ export class BookingsService {
           const [created] = await tx.$queryRaw<{ id: string }[]>`
             INSERT INTO "bookings" (
               "id", "slot_id", "customer_id", "starts_at", "ends_at",
-              "vehicle_plate", "phone", "hourly_rate_cents", "total_cents"
+              "vehicle_plate", "phone", "hourly_rate_cents", "total_cents", "status"
             ) VALUES (
               ${randomUUID()}::uuid, ${slotId}::uuid, ${customerId}::uuid,
               ${startsAt}::timestamptz, ${endsAt}::timestamptz,
-              ${vehiclePlate}, ${phone}, ${hourlyRateCents}, ${totalCents}
+              ${vehiclePlate}, ${phone}, ${hourlyRateCents}, ${totalCents}, ${status}::"BookingStatus"
             )
             ON CONFLICT ON CONSTRAINT "bookings_slot_no_overlap" DO NOTHING
             RETURNING "id"
           `;
           if (!created) return null;
 
-          await tx.bookingTimelineEvent.create({
-            data: { bookingId: created.id, status: BookingStatus.BOOKED },
-          });
-          return {
+          return afterAllocation(tx, {
             id: created.id,
             garageId,
             slotId,
@@ -82,13 +101,13 @@ export class BookingsService {
             hourlyRateCents,
             totalCents,
             currency: "USD",
-            status: BookingStatus.BOOKED,
-          } satisfies BookingView;
+            status,
+          });
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
       );
 
-      if (booking) return booking;
+      if (booking !== null) return booking;
     }
 
     throw new ConflictException("Parking availability changed. Try again.");

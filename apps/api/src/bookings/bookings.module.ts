@@ -7,5 +7,6 @@ import { BookingsService } from "./bookings.service";
 @Module({
   imports: [AuthModule, PrismaModule],
   providers: [BookingsResolver, BookingsService],
+  exports: [BookingsService],
 })
 export class BookingsModule {}

@@ -31,8 +31,9 @@ model User {
   role         UserRole @default(customer)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  membership CompanyMembership?
-  bookings   Booking[]
+  membership       CompanyMembership?
+  bookings         Booking[]
+  paymentCheckouts PaymentCheckout[]
 
   @@map("users")
 }
@@ -120,6 +121,7 @@ model Booking {
   totalCents      Int?                   @map("total_cents")
   status          BookingStatus          @default(BOOKED)
   timeline        BookingTimelineEvent[]
+  paymentCheckout PaymentCheckout?
 
   @@index([slotId, startsAt])
   @@index([customerId])
@@ -128,6 +130,8 @@ model Booking {
 
 enum BookingStatus {
   BOOKED
+  PENDING_PAYMENT
+  EXPIRED
 }
 
 model BookingTimelineEvent {
@@ -139,4 +143,32 @@ model BookingTimelineEvent {
 
   @@index([bookingId])
   @@map("booking_timeline_events")
+}
+
+model PaymentCheckout {
+  id               String               @id @default(uuid()) @db.Uuid
+  customerId       String               @map("customer_id") @db.Uuid
+  customer         User                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  requestId        String               @map("request_id") @db.Uuid
+  fingerprint      String               @db.Char(64)
+  bookingId        String               @unique @map("booking_id") @db.Uuid
+  booking          Booking              @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  stripeSessionId  String?              @unique @map("stripe_session_id")
+  stripeSessionUrl String?              @map("stripe_session_url")
+  expiresAt        DateTime             @map("expires_at") @db.Timestamptz(3)
+  events           StripeWebhookEvent[]
+
+  @@unique([customerId, requestId])
+  @@map("payment_checkouts")
+}
+
+model StripeWebhookEvent {
+  id         String          @id
+  checkoutId String          @map("checkout_id") @db.Uuid
+  checkout   PaymentCheckout @relation(fields: [checkoutId], references: [id], onDelete: Restrict)
+  type       String
+  receivedAt DateTime        @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  @@index([checkoutId])
+  @@map("stripe_webhook_events")
 }

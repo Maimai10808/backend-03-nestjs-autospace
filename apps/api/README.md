@@ -12,6 +12,8 @@
 
 第六课增加顾客预约。API 选位并计算价格，PostgreSQL 阻止同一车位的预约时段重叠。
 
+第七课增加 Stripe Checkout。先为顾客保留车位，收到已验签的支付成功事件后确认原预约，收到未支付的过期事件后释放车位。
+
 ## 本地启动
 
 需要 Node.js 24、pnpm 12.3.4 和 Docker Compose。以下命令均在 monorepo 根目录执行。首次创建本地环境文件时使用模板，已有文件则直接补齐第二课配置。
@@ -338,7 +340,7 @@ pnpm --filter @autospace/api start
 
 迁移使用 PostgreSQL `btree_gist` 扩展。第五课中符合区间规则的预约记录会保留并继续占用车位。已有同一车位的重叠预约会使迁移失败，该次迁移中的 SQL 会回滚。 [预约迁移](prisma/migrations/20261212020000_booking_reservations/migration.sql)
 
-顾客登录后可带 Bearer Token 调用 `createBooking(input: CreateBookingInput!)`。输入包含 `garageId`、`type`、`startsAt`、`endsAt`、`vehiclePlate` 和 `phone`。时间必须在未来且带时区，结束必须晚于开始。后端从 JWT 读取顾客身份，选出符合条件的最低价车位，并用成交时价和停车时长计算总价，向上取整到美分。第六课保存预约和首条 `BOOKED` 时间线，支付接入属于后续课程。 [预约 Resolver](src/bookings/bookings.resolver.ts) · [选位与计价](src/bookings/bookings.service.ts)
+使用默认的 `STRIPE_MODE=off` 复验本课。顾客登录后可带 Bearer Token 调用 `createBooking(input: CreateBookingInput!)`。输入包含 `garageId`、`type`、`startsAt`、`endsAt`、`vehiclePlate` 和 `phone`。时间必须在未来且带时区，结束必须晚于开始。后端从 JWT 读取顾客身份，选出符合条件的最低价车位，并用成交时价和停车时长计算总价，向上取整到美分。此模式直接保存预约和首条 `BOOKED` 时间线。 [预约 Resolver](src/bookings/bookings.resolver.ts) · [选位与计价](src/bookings/bookings.service.ts)
 
 保留 API 进程，另开终端运行验收脚本。脚本默认请求 `http://127.0.0.1:3118`，可设置 `LESSON_API_URL`。它会在演示库创建测试账号、车库、车位和预约。
 
@@ -355,12 +357,93 @@ LESSON_DB_CONTAINER=$(docker compose -f apps/api/compose.yml ps -q db) \
 
 只有一个车位时，两个顾客争抢重叠时段只会成功一次，另一个请求返回 `CONFLICT`。有备用车位时，数据库级验收会让两个请求都尝试低价车位，再确认其中一个重选备用车位。首条时间线写入失败时，预约也会回滚。 [预约验收脚本](scripts/verify-booking.mjs)
 
+## 第七课验收 · Stripe 支付与预约确认
+
+从第六课升级时，先停止旧 API。在 `apps/api/.env` 中选择模式，再从仓库根目录执行「本地启动」中的安装、迁移、构建、种子和启动命令。已有环境文件可按 [配置模板](.env.example) 补充字段，保留原数据库地址、JWT 密钥和种子密码。
+
+| `STRIPE_MODE` | 行为 | 配置 |
+| --- | --- | --- |
+| `off`（默认） | 保留第六课的直接预约，创建 Checkout 返回 `503` | 不需要支付密钥 |
+| `mock` | 本地生成模拟 Session，用 Stripe SDK 验签，预约和事件写入 PostgreSQL | 自行生成本地 `STRIPE_WEBHOOK_SECRET` |
+| `test` | 调用 Stripe 测试环境创建托管 Checkout，接收 Stripe CLI 转发的事件 | `STRIPE_SECRET_KEY=sk_test_…` 和 CLI 提供的 `STRIPE_WEBHOOK_SECRET=whsec_…` |
+
+开启 `mock` 或 `test` 时，GraphQL `createBooking` 返回 `FORBIDDEN`，顾客必须经过 Checkout。建议两个模式使用独立的演示数据库，切换模式时更换签名密钥并重启 API。当前不支持生产密钥。
+
+### 本地验收
+
+将 `STRIPE_MODE` 设为 `mock`，运行 `printf 'whsec_%s\n' "$(openssl rand -hex 32)"`，把结果写入 `STRIPE_WEBHOOK_SECRET`。其余 Stripe 字段可留空。启动 API 后，另开终端运行以下命令。
+
+```sh
+node --env-file=apps/api/.env apps/api/scripts/verify-stripe.mjs
+```
+
+[验收脚本](scripts/verify-stripe.mjs) 要求脚本和 API 都使用 `STRIPE_MODE=mock`，只为 `cs_test_mock_` 开头的 Session 模拟事件。它向 `http://127.0.0.1:3118` 注册测试顾客，用 Aria 创建车库，并写入测试预约。脚本验证服务端计价、并发重复创建、顾客隔离、占位、无签名或签名失效、金额和币种不符、未支付、重复投递和过期释放。模拟 Session 的 URL 仅返回提示，支付和过期由脚本发送已签名的测试事件触发。
+
+**仅在可丢弃的本地 Compose 演示库执行以下命令。** 确认 API 连接的正是该容器。脚本会临时给时间线表增加故障约束，测试后移除。
+
+```sh
+LESSON_DB_CONTAINER=$(docker compose -f apps/api/compose.yml ps -q db) \
+  node --env-file=apps/api/.env apps/api/scripts/verify-stripe.mjs
+```
+
+数据库级验收会核对重复事件只保存一份收据，同一 Session 只确认一条预约和一条初始时间线。时间线写入失败时，Webhook 返回 `500`，预约仍为 `PENDING_PAYMENT`，事件收据也回滚。移除约束后，重放同一事件可以完成确认。
+
+### 接口与事务
+
+| REST 接口 | 凭据与行为 |
+| --- | --- |
+| `POST /stripe/checkouts` | 顾客 Bearer Token。第六课的预约输入加 UUID `requestId`。服务端返回 `id`、`bookingId`、`sessionId`、`url`、`status`、`totalCents` 和 `currency`。 |
+| `GET /stripe/checkouts/:id` | 用原顾客的 Bearer Token 和本地 Checkout ID 查询状态。其他顾客查询得到 `404`。 |
+| `GET /stripe/return` | 浏览器成功或取消后的默认返回地址，只显示查询提示。可用 `STRIPE_SUCCESS_URL` 和 `STRIPE_CANCEL_URL` 自定义跳转地址。 |
+| `POST /stripe/webhook` | 使用原始请求体和 `Stripe-Signature` 验签。仅处理匹配本地 Checkout 的测试事件。 |
+
+1. [StripeService](src/stripe/stripe.service.ts) 调用 [BookingsService](src/bookings/bookings.service.ts) 选位和计价，在一个事务中创建 `PENDING_PAYMENT` 预约与本地 Checkout。本课将[美元支付金额](https://docs.stripe.com/api/payment_intents/create)限制在 50 至 99,999,999 美分，预约开始时间须晚于 45 分钟的支付窗口。重复提交沿用同一顾客、同一 `requestId` 和原请求内容，改动内容会返回 `409`。
+2. 事务提交后，[StripeGateway](src/stripe/stripe.gateway.ts) 用本地 Checkout ID 构造 [Stripe 幂等键](https://docs.stripe.com/api/idempotent_requests)，金额来自预约快照。遇到网络错误时用同一个 `requestId` 重试。
+3. [StripeController](src/stripe/stripe.controller.ts) 接收回调并交给 Gateway [使用原始请求体验签](https://docs.stripe.com/webhooks)。对已支付的 `checkout.session.completed`，服务用 `FOR UPDATE` 锁住 Checkout，校验 Session、美元币种和金额，按事件 ID 去重。只有待支付的预约能转为 `BOOKED`，初始时间线与事件收据在同一事务中落库。即使[同一 Session 的回调并发到达](https://docs.stripe.com/checkout/fulfillment.md?ui=full-page)，也只确认一次。
+4. 收到未支付的 `checkout.session.expired` 时，待支付预约转为 `EXPIRED`。此时[公开搜索](src/parking/availability.ts)与[数据库排斥约束](prisma/migrations/20261212030100_stripe_checkout/migration.sql)同时释放车位。
+
+**关闭浏览器或到达本地截止时间不会释放库存。** 若因配置无效等原因导致远端 Session 创建失败、创建结果不确定，或未收到过期事件，车位可能持续占用，需要人工对账。本课未实现自动对账和退款。
+
+### 可选的 Stripe 测试环境联调
+
+使用单独的演示库。安装 Stripe CLI 后，保持以下转发进程运行。
+
+```sh
+stripe login
+stripe listen --events checkout.session.completed,checkout.session.expired \
+  --forward-to http://127.0.0.1:3118/stripe/webhook
+```
+
+在 `apps/api/.env` 中选择 `test`，填写同一测试环境的 API 密钥与本次 CLI 输出的签名密钥，重启 API。准备第二课的有效顾客令牌 `customer_token` 和第四课有空闲轿车位的 `garage_id`。以下示例预约两小时后的一小时车位。需要重试时沿用已有的 `checkout_body`，只重跑请求。
+
+```sh
+api=http://127.0.0.1:3118
+checkout_body=$(node -p 'const start = Date.now() + 7200000; JSON.stringify({
+  requestId: require("node:crypto").randomUUID(),
+  garageId: process.argv[1],
+  type: "CAR",
+  startsAt: new Date(start).toISOString(),
+  endsAt: new Date(start + 3600000).toISOString(),
+  vehiclePlate: "STRIPE-DEMO",
+  phone: "+14155550100"
+})' "$garage_id")
+
+curl -fsS "$api/stripe/checkouts" -H "Authorization: Bearer $customer_token" \
+  -H 'Content-Type: application/json' --data "$checkout_body"
+```
+
+打开响应中的 `url`，用 [Stripe 测试卡](https://docs.stripe.com/testing#cards) 完成付款。将响应的 `id` 填入 `checkout_id`，等 CLI 显示成功回调后查询，预期原 `bookingId` 的状态为 `BOOKED`。
+
+```sh
+curl -fsS "$api/stripe/checkouts/$checkout_id" -H "Authorization: Bearer $customer_token"
+```
+
 ## Next.js 接入顺序
 
 当前前端使用可写的本地 Mock。后续从 Web 的 [ParkingAdapter](../web/src/lib/parking/adapter.ts) 和 [共享类型](../../packages/types/src/index.ts) 对接 NestJS。
 
 1. 先实现真实会话和公司成员权限，服务端从会话解析操作者。
 2. 接入公司、车库、车位和可用量查询。保持车库、车型和时段的页面输入契约。
-3. 接入报价、结账和预约。用 PostgreSQL 验证时段冲突和事务一致性，再接真实支付。
+3. 接入 Checkout，保留每次结账的 `requestId`。跳转回来后用原顾客身份查询预约状态，等待 Webhook 确认。
 4. 接入入场、出场、代客任务、时间线和车库核验。状态变化和事件记录使用同一事务。
 5. 按模块增加 HTTP Adapter，并用真实后端重复 [浏览器验收](../../README.md#浏览器验收)。

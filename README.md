@@ -48,6 +48,6 @@ pnpm start
 - [ParkingAdapter](./apps/web/src/lib/parking/adapter.ts) 集中定义搜索、报价、结账、预约、公司管理、代泊与核验。Server Components 读取，Server Actions 验证输入和身份后写入。
 - [共享类型](./packages/types/src/index.ts) 独立于 HTTP 和 GraphQL。金额单位为美分。表单和订单按车库所在地的太平洋时间显示，数据层以带时区的时间戳比较区间，结束时刻可紧接下一笔预约。
 - [Mock 数据](./apps/web/src/lib/parking/mock.ts) 存放在单个 Node 进程里。刷新页面、切换角色和正常导航保留记录。重启 Web 进程恢复种子。角色身份与数据作用域由服务端检查。
-- [NestJS 接入顺序](./apps/api/README.md) 从会话和公司权限开始，再依次替换车库与车位、预约与支付、运营和审核。首轮 NestJS 重点是数据库端的重叠保护和事务回滚。
+- [NestJS API](./apps/api/README.md) 已实现会话、公司权限、车库库存与搜索、预约和 Stripe Checkout。第七课可在本地用签名事件验证支付确认和重复回调。Web 仍使用独立的 Mock，启动 API 不会切换工作台的数据源。
 
 课程参考 [Autospace 上集](https://www.youtube.com/watch?v=iOWWmfMRqs0) · [Autospace 下集](https://www.youtube.com/watch?v=HBbRaWVnynI) · [课程固定源码](https://github.com/karthickthankyou/autospace-workshop/tree/7f7ec21ca7e82be4b87942cf09dfea34d3bcbbe4)

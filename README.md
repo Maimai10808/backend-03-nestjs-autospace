@@ -1,5 +1,7 @@
 # Autospace Lab
 
+[Engineering Lab](https://github.com/Maimai10808/engineering-lab) · BACKEND-03 · `backend-03-nestjs-autospace`
+
 停车预约与车库运营工作台。Next.js 支持顾客、车库经理、代泊员和平台管理员四种角色。通过服务端 `ParkingAdapter` 选择独立演示或 NestJS + Prisma + PostgreSQL，网页路由保持一致。
 
 [第 12–13 课学习指南](docs/learning-guide.md) · [接口与权限矩阵](docs/api-contract.md) · [Docker 部署与恢复](docs/deployment.md) · [第 1–11 课 API 实验](apps/api/README.md)
